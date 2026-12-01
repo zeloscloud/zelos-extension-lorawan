@@ -126,14 +126,14 @@ With the default prefix, one source carries every server. Each device is named a
 
 | Event | Fields |
 |---|---|
-| `uplink` | `f_cnt`, `f_port`, `confirmed`, `fcnt_gap` (uplinks this extension did not receive before this one: lost on air, rejected by ChirpStack, or published while the server connection was down), `fcnt_reset`, `dr`, `adr`, `payload` (hex) |
+| `uplink` | `f_cnt`, `f_port`, `confirmed`, `fcnt_gap` (uplinks missing before this one, by frame counter), `fcnt_reset`, `dr`, `adr`, `payload` (hex) |
 | `radio` | `rssi` (dBm) and `snr` (dB) of the best gateway, `gateways`, `sf`, `bw_khz`, `frequency_hz` |
 | `port_<n>` | The codec's decoded fields for port n, nested keys joined with `_` |
 | `join` | `dev_addr` |
 | `status` | `margin` (dB), `battery` (%), `battery_unavailable`, `external_power` |
 | `device_log` | `level`, `code`, `description` |
 
-With ChirpStack's default frame counter validation, a device whose counter resets has its uplinks dropped until the counter passes its old value, and ChirpStack reports them in `device_log` (`UPLINK_F_CNT_RESET`, then `UPLINK_F_CNT_RETRANSMISSION`); `fcnt_reset` records a counter that goes backwards on a device that skips the validation.
+With ChirpStack's default frame counter validation, a counter reset shows in `device_log` (`UPLINK_F_CNT_RESET`); `fcnt_reset` marks a counter that goes backwards on a device without that validation.
 
 Events appear as each device first sends them. Uplink, radio and decoded rows are timed by the best-SNR gateway with GNSS time, else the network server's receive time at the best gateway; joins, status and device logs by the event's time. The first decoded message on a port fixes its fields. A join restarts the device's frame counter; a counter that goes backwards is recorded as a reset. `_broker` records `connected`, `reconnects` and `messages` on connect, on disconnect and every 5 s.
 

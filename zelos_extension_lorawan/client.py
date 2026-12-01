@@ -7,7 +7,7 @@ loop: signals, the first-contact gate, action dispatch and bounded shutdown.
 
 # From zelos-extension-mqtt 0.3.1 client.py: TLS, error descriptions, the connection loop
 # and the runner. Device maps, discovery and the publish / subscribe actions left out.
-# Differs: describe_error reads the TLS alert paho logged by type (client certificate refused).
+# Differs: describe_error reads the TLS alert paho logged by type (client certificate checks).
 
 from __future__ import annotations
 
@@ -104,9 +104,9 @@ def describe_error(error: BaseException, paho: PahoErrors | None = None) -> tupl
                 return "the broker requires a client certificate", (
                     "set Client Certificate and Client Key"
                 )
-            return f"the broker refused the client certificate ({alert.reason})", (
-                "generate a new client certificate for this application in ChirpStack "
-                "(they expire) and set Client Certificate and Client Key to it"
+            return f"TLS alert from the broker: {alert.reason}", (
+                "check that Client Certificate is one this broker accepts and is still valid "
+                "(ChirpStack generates them per application, with an expiry)"
             )
         return "no answer to MQTT CONNECT", "check Port, and turn on TLS for a TLS port"
     # aiomqtt re-raises a connect OSError as MqttError(str(e)) from None: the type is the context.
