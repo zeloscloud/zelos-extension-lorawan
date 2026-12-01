@@ -7,7 +7,7 @@ A Zelos extension for LoRaWAN. Trace every end device a ChirpStack network serve
 - 📡 **Every device**: Each device's events are traced as they arrive, under its DevEUI
 - ⏱️ **Network time**: Every row carries ChirpStack's event time: GNSS time when a gateway has it, as ChirpStack and its other integrations show it
 - 📉 **Lost uplinks**: Frame counter gaps and resets per device, logged as they happen
-- 🔍 **Decoded payloads**: A device profile codec's output becomes one event per device and port; raw payloads are kept as hex
+- 🔍 **Decoded payloads**: Each key a device profile codec decodes becomes its own event; raw payloads are kept as hex
 - 📶 **Radio**: RSSI and SNR of the best gateway, gateway count, spreading factor, bandwidth and frequency
 - 🔒 **Secure connections**: TLS with server verification and ChirpStack's per-application client certificates
 - 🏭 **Multiple servers**: Any number in one extension; one unreachable server never stalls the others
@@ -50,7 +50,7 @@ Applies to every server unless the server overrides it.
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `prefix` | `LoRaWAN` | Trace source: `LoRaWAN/site_a/env-sensor-1/uplink`; cleared = one source per server |
+| `prefix` | `LoRaWAN` | Trace source: `LoRaWAN/site_a/a84041000181c001/uplink`; cleared = one source per server |
 | `log_level` | `INFO` | Logging verbosity |
 | `retry_unreachable_at_start` | off | Retry a server down at start instead of stopping |
 | `keepalive` | `60` | MQTT keepalive (s) |
@@ -120,7 +120,7 @@ With the default prefix, one source carries every server. Each device is traced 
 
 | What | Prefix `LoRaWAN` | Prefix cleared |
 |---|---|---|
-| Device event | `LoRaWAN/site_a/env-sensor-1/uplink` | `site_a/env-sensor-1/uplink` |
+| Device event | `LoRaWAN/site_a/a84041000181c001/uplink` | `site_a/a84041000181c001/uplink` |
 | Server health | `LoRaWAN/site_a/_broker` | `site_a/_broker` |
 | Extension logs | `LoRaWAN/log` | `lorawan_log/log` |
 
@@ -135,7 +135,7 @@ With the default prefix, one source carries every server. Each device is traced 
 
 With ChirpStack's default frame counter validation, a counter reset shows in `device_log` (`UPLINK_F_CNT_RESET`); `fcnt_reset` marks a counter that goes backwards on a device without that validation.
 
-Events appear as each device first sends them. Every row is timed by ChirpStack's event time. The first decoded message on a port fixes its fields. A join restarts the device's frame counter; a counter that goes backwards is recorded as a reset. `_broker` records `connected`, `reconnects`, `messages` and `not_traced` (messages or decoded fields received but not traced, each kind warned once) on connect, on disconnect and every 5 s.
+Events appear as each device first sends them. Every row is timed by ChirpStack's event time. A decoded key's first value fixes its type. A join restarts the device's frame counter at 0; a counter that goes backwards is recorded as a reset. `_broker` records `connected`, `reconnects`, `messages` and `not_traced` (messages or decoded fields received but not traced, each kind warned once) on connect, on disconnect and every 5 s.
 
 ## Actions
 

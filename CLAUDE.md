@@ -27,9 +27,9 @@ just package      # zelos extensions package . (needs Zelos CLI 0.1.12+ for the 
 | `zelos_extension_lorawan/cli/app.py` | Config load, `servers[]` / `advanced` resolution, startup validation, `serve()` |
 | `zelos_extension_lorawan/demo/simulator.py` | Embedded amqtt broker + ChirpStack device simulator (`DemoServer`) |
 | `tests/conftest.py` | Free ports, `demo_broker` fixture, `read_trace` |
-| `tests/test_ns.py` | Uplink parse (best gateway, timestamp fallbacks, absent defaults), frame counter, protobuf |
+| `tests/test_ns.py` | Uplink parse (best gateway, event time, absent defaults), frame counter, protobuf |
 | `tests/test_config.py` | Defaults vs schema, manifest names, one-line config errors |
-| `tests/test_lorawan.py` | Against the demo broker: events at ChirpStack time, gap, decoded port, protobuf warning |
+| `tests/test_lorawan.py` | Against the demo broker: events at ChirpStack time, DevEUI paths, gap, decoded keys, status on external power, protobuf and malformed messages; a gap across a reconnect |
 | `tests/test_e2e.py` | `main.py demo --file` subprocess: the recorded layout, prefix and cleared |
 
 ## Architecture
@@ -53,12 +53,12 @@ just package      # zelos extensions package . (needs Zelos CLI 0.1.12+ for the 
 
 ### Tracing
 
-- `ns.parse` reads the event type and DevEUI from the topic. `ack`, `txack`, `location`, `integration` are ignored. A payload that is not a JSON object is `NotJson` (protobuf): one WARNING per server naming `json=true`.
+- `ns.parse` reads the event type and DevEUI from the topic. `ack`, `txack`, `location`, `integration` are ignored. A payload that is not JSON is `NotJson` (protobuf): one WARNING per server naming `json=true`; JSON that is not an object is a `ValueError`.
 - Absent JSON fields are their protobuf default: ChirpStack 4.20 writes defaults, the docs' examples and some releases omit them.
 - Timestamps: every record = the event's `time` (ChirpStack: `timeSinceGpsEpoch`, else a gateway clock within `rx_timestamp_max_drift`, else its own clock). None: receive time, warned once per server. RFC 3339 parsed with integer arithmetic (all 9 fraction digits).
 - Device segment = `sanitize_name(devEui)`: stable across renames and runs. `uplink.device` and `list_devices` carry the ChirpStack device name as last seen (the DevEUI when empty).
-- Events are declared on first sight per device. Each decoded key is its own event `data/<key>` (field `value`; kind bool, float64 or string, fixed by its first value; arrays as JSON text), so a codec may send any subset; a type change warns once and is not traced (an event cannot gain or change fields once declared).
-- `FrameCounter` per device: gap = fcnt - last - 1; equal = repeat; lower = reset; a join clears the baseline. A gap whose previous uplink arrived before the current connection came up (`connected_at_ns`) goes to `fcnt_gap_offline` instead (ChirpStack publishes QoS 0; nothing is queued while we are away). Gaps and resets log at INFO. With ChirpStack's default frame counter validation a lower fCnt never arrives as an `up`: the dropped frames come as `log` UPLINK_F_CNT_RESET / UPLINK_F_CNT_RETRANSMISSION (`device_log`); `fcnt_reset` covers devices with the check skipped.
+- Events are declared on first sight per device. Each decoded key is its own event `data/<key>` (field `value`; kind bool, float64 or string, fixed by its first value; arrays as JSON text), so a codec may send any subset; a value of another type (a string key included) warns once and is not traced (an event cannot gain or change fields once declared).
+- `FrameCounter` per device: gap = fcnt - last - 1; equal = repeat; lower = reset; a join restarts it at 0 (uplinks before the next one seen are lost). A gap whose previous uplink or join arrived on an earlier server connection (`connections` counter) goes to `fcnt_gap_offline` instead (ChirpStack publishes QoS 0; nothing is queued while we are away). Gaps and resets log at INFO. With ChirpStack's default frame counter validation a lower fCnt never arrives as an `up`: the dropped frames come as `log` UPLINK_F_CNT_RESET / UPLINK_F_CNT_RETRANSMISSION (`device_log`); `fcnt_reset` covers devices with the check skipped.
 - Best gateway by SNR (then RSSI), never by `rxInfo` position: the order varies.
 - A bug in tracing one message is one `logger.exception` per topic; the other devices keep tracing.
 

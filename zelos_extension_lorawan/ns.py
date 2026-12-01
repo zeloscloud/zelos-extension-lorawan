@@ -46,7 +46,7 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 class NotJson(ValueError):
-    """The payload is not a JSON object: ChirpStack publishes protobuf (`json=false`)."""
+    """The payload is not JSON: ChirpStack publishes protobuf (`json=false`)."""
 
 
 @dataclass(frozen=True)
@@ -135,8 +135,8 @@ def parse(topic: str, payload: bytes) -> Record | None:
     """One MQTT integration message as a record; None for a topic or event type not traced.
 
     Raises:
-        NotJson: The payload is not a JSON object (protobuf encoding)
-        ValueError: A field has the wrong type
+        NotJson: The payload is not JSON (protobuf encoding)
+        ValueError: JSON that is not an object, or a field of the wrong type
     """
     m = TOPIC.fullmatch(topic)
     if not m or m[3] in IGNORED or m[3] not in _PARSERS:
@@ -262,15 +262,15 @@ class FrameCounter:
     def update(self, f_cnt: int) -> tuple[int, bool]:
         """(uplinks lost before this one, whether the counter went backwards)."""
         last, self.last = self.last, f_cnt
-        if last is None or f_cnt == last:  # first uplink, or a repeat
+        if last is None or f_cnt == last:  # first uplink seen, or a repeat
             return 0, False
         if f_cnt < last:
             return 0, True
         return f_cnt - last - 1, False
 
     def clear(self) -> None:
-        """A join restarts the counter: the next uplink is a new baseline."""
-        self.last = None
+        """A join restarts the counter at 0: uplinks before the next one seen were lost."""
+        self.last = -1
 
 
 def flatten(obj: dict[str, Any]) -> dict[tuple[str, ...], Any]:

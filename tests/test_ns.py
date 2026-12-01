@@ -82,8 +82,8 @@ def test_frame_counter_gap_repeat_reset_and_join():
         (0, False),
         (0, True),
     ]
-    counter.clear()
-    assert counter.update(0) == (0, False)
+    counter.clear()  # a join: the counter restarts at 0
+    assert counter.update(3) == (3, False)
 
 
 def test_protobuf_payloads_raise_and_other_events_are_ignored():

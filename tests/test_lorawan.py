@@ -5,14 +5,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import time
 
 import aiomqtt
+import pytest
 import zelos_sdk
 
 from zelos_extension_lorawan import actions
 from zelos_extension_lorawan.client import MqttRunner
-from zelos_extension_lorawan.lorawan import ServerClient
+from zelos_extension_lorawan.lorawan import ServerClient, coerce
 
 from .conftest import problems, read_trace, wait_until
 
@@ -83,6 +83,10 @@ async def test_events_trace_at_chirpstack_time(tmp_path, demo_broker, caplog):
         ("up", uplink(2, 300, {"temperature": 22.0, "probe": {"ok": False}, "extra": 1})),
         ("up", b"\n$3ac7e3c4\x12\x0c\x08\xb7\xe6"),
         ("join", {"time": at(400), "deviceInfo": INFO, "devAddr": "00189441"}, TWIN),
+        (
+            "status",
+            {"time": at(450), "deviceInfo": INFO, "margin": 7, "externalPowerSource": True},
+        ),
     ]
     trace = tmp_path / "ns.trz"
     with zelos_sdk.TraceWriter(str(trace)):
@@ -99,6 +103,13 @@ async def test_events_trace_at_chirpstack_time(tmp_path, demo_broker, caplog):
     dev = f"LoRaWAN/ns/{DEV_EUI}"
     assert recorded[f"{dev}/join"] == {"dev_addr": ["00189440"], "time_ns": [S]}
     assert recorded[f"LoRaWAN/ns/{TWIN}/join"]["dev_addr"] == ["00189441"]
+    assert recorded[f"{dev}/status"] == {  # ChirpStack sends battery 0 on external power
+        "margin": [7],
+        "battery_level": [None],
+        "battery_level_unavailable": [False],
+        "external_power_source": [True],
+        "time_ns": [S + 450_000_000],
+    }
     up = recorded[f"{dev}/uplink"]
     assert (up["f_cnt"], up["fcnt_gap"], up["payload"]) == ([0, 2], [0, 1], ["0102", "0102"])
     assert up["device"] == ["Test device", "Test device"]
@@ -147,9 +158,17 @@ async def test_gap_across_a_reconnect_is_offline(tmp_path, demo_broker):
         ):
             await pub.publish(f"{BASE}/up", json.dumps(uplink(0, 100)), qos=1)
             await wait_until(lambda: client.messages >= 1)
-            client.connected_at_ns = time.time_ns()  # as after a reconnect
+            client.connections += 1  # as after a reconnect
             await pub.publish(f"{BASE}/up", json.dumps(uplink(3, 300)), qos=1)
             await wait_until(lambda: client.messages >= 2)
     up = read_trace(trace)[f"LoRaWAN/rc/{DEV_EUI}/uplink"]
     assert (up["fcnt_gap"], up["fcnt_gap_offline"]) == ([0, 0], [0, 2])
     assert client.devices[DEV_EUI].summary()["missed_offline"] == 2
+
+
+def test_a_string_key_refuses_numbers_and_bools():
+    """A decoded key's first value fixes its type; arrays stay JSON text."""
+    assert coerce("string", [1, 2]) == "[1, 2]"
+    for value in (5, True):
+        with pytest.raises(ValueError):
+            coerce("string", value)

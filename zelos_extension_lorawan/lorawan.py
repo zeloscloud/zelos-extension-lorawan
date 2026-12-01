@@ -75,8 +75,10 @@ def kind_of(value: Any) -> str:
 
 def coerce(kind: str, value: Any) -> Any:
     """`value` as a decoded field of `kind` takes it; ValueError when it cannot."""
-    if kind == "string":
-        return value if isinstance(value, str) else json.dumps(value)
+    if kind == "string" and isinstance(value, str):
+        return value
+    if kind == "string" and isinstance(value, list | dict):  # arrays as JSON text
+        return json.dumps(value)
     if kind == "bool" and isinstance(value, bool):
         return value
     if kind == "float64" and isinstance(value, int | float) and not isinstance(value, bool):
@@ -110,7 +112,7 @@ class Device:
     uplinks: int = 0
     lost: int = 0
     missed_offline: int = 0
-    received_ns: int = 0  # agent clock, last uplink
+    connection: int = 0  # the server connection its last uplink or join arrived on
 
     def summary(self) -> dict[str, Any]:
         seen = datetime.fromtimestamp(self.last_seen_ns / 1e9, UTC) if self.last_seen_ns else None
@@ -154,6 +156,7 @@ class ServerClient(BrokerClient):
             if record is not None:
                 self._trace(record, received_ns)
             elif not topic.endswith(tuple(f"/event/{t}" for t in ns.IGNORED)):
+                self.not_traced += 1
                 self._warn_once(
                     ("unknown", topic.rsplit("/", 1)[-1]), "Topic '%s': not traced", topic
                 )
@@ -204,9 +207,10 @@ class ServerClient(BrokerClient):
             )
             at = received_ns
         if isinstance(record, ns.Uplink):
-            self._uplink(device, record, at, received_ns)
+            self._uplink(device, record, at)
         elif isinstance(record, ns.Join):
             device.counter.clear()
+            device.connection = self.connections
             self._log(device, "join", JOIN_FIELDS).log_at(at, dev_addr=record.dev_addr)
         elif isinstance(record, ns.Status):
             status: dict[str, Any] = {
@@ -227,11 +231,11 @@ class ServerClient(BrokerClient):
                 row["f_cnt"] = int(record.context["f_cnt_up"])
             self._log(device, "device_log", LOG_FIELDS).log_at(at, **row)
 
-    def _uplink(self, device: Device, up: ns.Uplink, at: int, received_ns: int) -> None:
+    def _uplink(self, device: Device, up: ns.Uplink, at: int) -> None:
         last = device.counter.last
         gap, reset = device.counter.update(up.f_cnt)
         # A gap spanning one of our reconnects may be uplinks published while we were away.
-        offline = gap if gap and device.received_ns < self.connected_at_ns else 0
+        offline = gap if gap and device.connection != self.connections else 0
         gap -= offline
         if gap or offline:
             logger.info(
@@ -256,7 +260,7 @@ class ServerClient(BrokerClient):
         device.uplinks += 1
         device.lost += gap
         device.missed_offline += offline
-        device.received_ns = received_ns
+        device.connection = self.connections
         self._log(device, "uplink", UPLINK_FIELDS).log_at(
             at,
             device=device.name,
@@ -296,16 +300,16 @@ class ServerClient(BrokerClient):
                 self.not_traced += 1
                 continue
             seen.add(key)
-            decoded = device.decoded.get(key)
-            if decoded is None:
-                kind = kind_of(value)
-                event = self._add_event(
-                    f"{device.segment}/data/{key}", [("value", DECODED_TYPES[kind])]
-                )
-                decoded = device.decoded[key] = _Decoded(event, kind)
             try:
+                decoded = device.decoded.get(key)
+                if decoded is None:
+                    kind = kind_of(value)
+                    event = self._add_event(
+                        f"{device.segment}/data/{key}", [("value", DECODED_TYPES[kind])]
+                    )
+                    decoded = device.decoded[key] = _Decoded(event, kind)
                 decoded.event.log_at(at, value=coerce(decoded.kind, value))
-            except ValueError as e:
+            except ValueError as e:  # a type change, or a name the trace refuses
                 self._warn_once(
                     ("type", device.dev_eui, key),
                     "%s: decoded '%s' not traced: %s; warned once",
