@@ -1,0 +1,14 @@
+# Changelog
+
+## Unreleased: 0.1.0
+
+### Added
+
+- Trace LoRaWAN end devices from one or more ChirpStack v4 MQTT integrations (`servers[]`), every application or one per server (`application_id`), with shared settings and per-server defaults under `advanced`.
+- Per device: `uplink` (frame counter, port, gap and reset, data rate, ADR, payload as hex), `radio` (best gateway's RSSI and SNR, gateway count, spreading factor, bandwidth, frequency), `port_<n>` (a codec's decoded fields), `join`, `status` and `device_log` events, declared as each first arrives.
+- Rows timed by the network: the best-SNR GNSS gateway's time, else the network server's receive time, else the event's time.
+- Lost uplinks and frame counter resets logged as they happen.
+- TLS per server, the broker's certificate and host name verified against a CA file or the system trust store, and client certificates (ChirpStack's per-application certificates) for mutual TLS.
+- `_broker` health event per server: `connected`, `reconnects`, `messages`.
+- `list_devices` and `get_status` actions; Auto-configure (`auto_config`) checks the servers in the form, or finds MQTT brokers on this machine and over mDNS.
+- `demo`: a built-in broker with three simulated devices and two gateways; `--file` records to a `.trz`.
