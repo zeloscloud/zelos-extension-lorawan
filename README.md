@@ -4,8 +4,8 @@ A Zelos extension for LoRaWAN. Trace every end device a ChirpStack network serve
 
 ## Features
 
-- 📡 **Every device**: Each device's events are traced as they arrive, under the device's name
-- ⏱️ **Network time**: Uplinks carry the gateway's GNSS time when a gateway has one, else the network server's receive time
+- 📡 **Every device**: Each device's events are traced as they arrive, under its DevEUI
+- ⏱️ **Network time**: Every row carries ChirpStack's event time: GNSS time when a gateway has it, as ChirpStack and its other integrations show it
 - 📉 **Lost uplinks**: Frame counter gaps and resets per device, logged as they happen
 - 🔍 **Decoded payloads**: A device profile codec's output becomes one event per device and port; raw payloads are kept as hex
 - 📶 **Radio**: RSSI and SNR of the best gateway, gateway count, spreading factor, bandwidth and frequency
@@ -116,7 +116,7 @@ Then configure the server: Host, Port `8883`, TLS on, CA File, the application's
 
 ## Trace Layout
 
-With the default prefix, one source carries every server. Each device is named after its ChirpStack device name; a device without one, or whose name another device already has, is named by its DevEUI.
+With the default prefix, one source carries every server. Each device is traced under its DevEUI, which stays the same across renames and runs; `uplink.device` records its ChirpStack device name.
 
 | What | Prefix `LoRaWAN` | Prefix cleared |
 |---|---|---|
@@ -126,22 +126,22 @@ With the default prefix, one source carries every server. Each device is named a
 
 | Event | Fields |
 |---|---|
-| `uplink` | `f_cnt`, `f_port`, `confirmed`, `fcnt_gap` (uplinks missing before this one, by frame counter), `fcnt_reset`, `dr`, `adr`, `payload` (hex) |
+| `uplink` | `device` (ChirpStack device name), `f_cnt`, `f_port`, `confirmed`, `fcnt_gap` (uplinks missing before this one, by frame counter), `fcnt_gap_offline` (the same, when the gap spans a reconnect of this extension: uplinks published while it was disconnected), `fcnt_reset`, `dr`, `adr`, `payload` (hex) |
 | `radio` | `rssi` (dBm) and `snr` (dB) of the best gateway, `gateways`, `sf`, `bw_khz`, `frequency_hz` |
-| `port_<n>` | The codec's decoded fields for port n, nested keys joined with `_` |
+| `data/<key>` | `value`: one event per key the codec decodes (nested keys joined with `_`), declared when the key first arrives |
 | `join` | `dev_addr` |
-| `status` | `margin` (dB), `battery` (%), `battery_unavailable`, `external_power` |
-| `device_log` | `level`, `code`, `description` |
+| `status` | `margin` (dB, the device's demodulation margin), `battery_level` (%, absent on external power or when unavailable), `battery_level_unavailable`, `external_power_source`; sent when the device profile sets a device-status request interval |
+| `device_log` | `level`, `code`, `description`, `f_cnt` (frame counter codes) |
 
 With ChirpStack's default frame counter validation, a counter reset shows in `device_log` (`UPLINK_F_CNT_RESET`); `fcnt_reset` marks a counter that goes backwards on a device without that validation.
 
-Events appear as each device first sends them. Uplink, radio and decoded rows are timed by the best-SNR gateway with GNSS time, else the network server's receive time at the best gateway; joins, status and device logs by the event's time. The first decoded message on a port fixes its fields. A join restarts the device's frame counter; a counter that goes backwards is recorded as a reset. `_broker` records `connected`, `reconnects` and `messages` on connect, on disconnect and every 5 s.
+Events appear as each device first sends them. Every row is timed by ChirpStack's event time. The first decoded message on a port fixes its fields. A join restarts the device's frame counter; a counter that goes backwards is recorded as a reset. `_broker` records `connected`, `reconnects`, `messages` and `not_traced` (messages or decoded fields received but not traced, each kind warned once) on connect, on disconnect and every 5 s.
 
 ## Actions
 
 | Action | Description |
 |--------|-------------|
-| `list_devices` | Devices seen: name, DevEUI, application, last frame counter, last seen, uplinks, uplinks lost, ports |
+| `list_devices` | Devices seen: name, DevEUI, application, last frame counter, last seen, uplinks, uplinks lost, uplinks missed while disconnected, ports |
 | `get_status` | Connection state, message and device counts |
 | `auto_config` | Find servers for the config form |
 

@@ -21,7 +21,7 @@ just package      # zelos extensions package . (needs Zelos CLI 0.1.12+ for the 
 | `zelos_extension_lorawan/constants.py` | `trace_layout()`, `name_error()`, `DEFAULT_PREFIX`, `LOG_SOURCE_NAME`, `HEALTH_EVENT` |
 | `zelos_extension_lorawan/ns.py` | ChirpStack JSON -> `Uplink` / `Join` / `Status` / `Log` records, timestamp policy, `FrameCounter`, `flatten`. Standard library only |
 | `zelos_extension_lorawan/client.py` | MQTT transport: `BrokerClient` (connection, subscription, reconnect, health) and `MqttRunner` (loop, signals, first contact, action dispatch, shutdown); TLS context; error descriptions |
-| `zelos_extension_lorawan/lorawan.py` | `ServerClient(BrokerClient)`: records -> per-device trace events, device naming, decoded ports |
+| `zelos_extension_lorawan/lorawan.py` | `ServerClient(BrokerClient)`: records -> per-device trace events, decoded keys |
 | `zelos_extension_lorawan/actions.py` | Free-function action surface + `register_actions()` |
 | `zelos_extension_lorawan/autoconfig.py` | `auto_config` sources: the form's servers, localhost 1883/8883, mDNS |
 | `zelos_extension_lorawan/cli/app.py` | Config load, `servers[]` / `advanced` resolution, startup validation, `serve()` |
@@ -55,10 +55,10 @@ just package      # zelos extensions package . (needs Zelos CLI 0.1.12+ for the 
 
 - `ns.parse` reads the event type and DevEUI from the topic. `ack`, `txack`, `location`, `integration` are ignored. A payload that is not a JSON object is `NotJson` (protobuf): one WARNING per server naming `json=true`.
 - Absent JSON fields are their protobuf default: ChirpStack 4.20 writes defaults, the docs' examples and some releases omit them.
-- Timestamps: uplink = best-SNR gateway with `gwTime`, else best gateway's `nsTime`, else `time`; join / status / log = `time`. None of them: receive time, warned once per server. RFC 3339 parsed with integer arithmetic (all 9 fraction digits).
-- Device segment = `sanitize_name(deviceName)`, bound to the DevEUI on first sight; empty or already held by another DevEUI: the DevEUI (warned once).
-- Events are declared on first sight per device. `port_<n>` fields (and their kinds: bool, float64, string; arrays as JSON text) are fixed by the port's first decoded message; later keys and type mismatches warn once and are not traced.
-- `FrameCounter` per device: gap = fcnt - last - 1; equal = repeat; lower = reset; a join clears the baseline. Gaps and resets log at INFO. With ChirpStack's default frame counter validation a lower fCnt never arrives as an `up`: the dropped frames come as `log` UPLINK_F_CNT_RESET / UPLINK_F_CNT_RETRANSMISSION (`device_log`); `fcnt_reset` covers devices with the check skipped.
+- Timestamps: every record = the event's `time` (ChirpStack: `timeSinceGpsEpoch`, else a gateway clock within `rx_timestamp_max_drift`, else its own clock). None: receive time, warned once per server. RFC 3339 parsed with integer arithmetic (all 9 fraction digits).
+- Device segment = `sanitize_name(devEui)`: stable across renames and runs. `uplink.device` and `list_devices` carry the ChirpStack device name as last seen (the DevEUI when empty).
+- Events are declared on first sight per device. Each decoded key is its own event `data/<key>` (field `value`; kind bool, float64 or string, fixed by its first value; arrays as JSON text), so a codec may send any subset; a type change warns once and is not traced (an event cannot gain or change fields once declared).
+- `FrameCounter` per device: gap = fcnt - last - 1; equal = repeat; lower = reset; a join clears the baseline. A gap whose previous uplink arrived before the current connection came up (`connected_at_ns`) goes to `fcnt_gap_offline` instead (ChirpStack publishes QoS 0; nothing is queued while we are away). Gaps and resets log at INFO. With ChirpStack's default frame counter validation a lower fCnt never arrives as an `up`: the dropped frames come as `log` UPLINK_F_CNT_RESET / UPLINK_F_CNT_RETRANSMISSION (`device_log`); `fcnt_reset` covers devices with the check skipped.
 - Best gateway by SNR (then RSSI), never by `rxInfo` position: the order varies.
 - A bug in tracing one message is one `logger.exception` per topic; the other devices keep tracing.
 
@@ -70,13 +70,12 @@ just package      # zelos extensions package . (needs Zelos CLI 0.1.12+ for the 
 
 ### Connection and shutdown
 
-As zelos-extension-mqtt 0.3.1: aiomqtt per server, MQTT 3.1.1, clean session, read-only (never publishes). First contact required unless `retry_unreachable_at_start`; drops reconnect with backoff 3 s doubling to 60 s. A refused SUBACK is one ERROR naming Application ID (a per-application certificate reads only its application). Stop cancels every client; disconnects run under `SHUTDOWN_TIMEOUT` (3 s); `_DaemonExecutor` keeps a stalled connect from holding the stop.
+As zelos-extension-mqtt 0.3.1: aiomqtt per server, MQTT 3.1.1, clean session, read-only (never publishes). First contact required unless `retry_unreachable_at_start`; drops reconnect with backoff 3 s doubling to 60 s. A refused SUBACK is one ERROR naming the topic filter. Stop cancels every client; disconnects run under `SHUTDOWN_TIMEOUT` (3 s); `_DaemonExecutor` keeps a stalled connect from holding the stop.
 
 ### Demo
 
 - `DemoServer` starts publishing once a client subscribes, so the joins at the start are traced. Then one round per interval (1 s): every device uplinks; joins on the first round; status every 10th uplink; the counter logs a WARNING every 12th; the tracker loses fCnt 1, 16, 31, ... All start early so a short run shows every event.
 - JSON shaped like ChirpStack 4.20: defaults written, `location: {}`, `regionConfigId`, rxInfo in random order, `time` = the GNSS `gwTime` when gateway 1 hears the uplink, else ~200 ms after `nsTime`.
-- Gateway 1 has GNSS time and weaker signal; gateway 2 is the best but has none: uplinks are timed by gateway 1 when it hears them.
 
 ## Code Style
 

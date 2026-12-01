@@ -32,6 +32,7 @@ UPLINK = {
             "rssi": -100,
             "snr": 2.5,
             "gwTime": "2022-07-18T09:34:15.500000+00:00",
+            "timeSinceGpsEpoch": "1342258473.500s",
             "nsTime": "2022-07-18T09:34:15.600000001Z",
         },
         {"gatewayId": "best", "rssi": -36, "snr": 10.5, "nsTime": "2022-07-18T09:34:15.7Z"},
@@ -66,16 +67,10 @@ def test_uplink_best_gateway_timestamp_and_defaults():
         11,
     )
     assert up.best.gateway_id == "best"
-    # GNSS time wins even from the weaker gateway; then the best gateway's NS time; then `time`.
-    assert up.time_ns == S + 500_000_000
-    no_gnss = copy.deepcopy(UPLINK)
-    del no_gnss["rxInfo"][0]["gwTime"]
-    assert parse(no_gnss).time_ns == S + 700_000_000
-    for rx in no_gnss["rxInfo"]:
-        del rx["nsTime"]
-    assert parse(no_gnss).time_ns == S + 775_023_242
-    del no_gnss["time"]
-    assert parse(no_gnss).time_ns is None
+    assert up.time_ns == S + 775_023_242  # the event's `time`, whatever the gateways report
+    no_time = copy.deepcopy(UPLINK)
+    del no_time["time"]
+    assert parse(no_time).time_ns is None
 
 
 def test_frame_counter_gap_repeat_reset_and_join():

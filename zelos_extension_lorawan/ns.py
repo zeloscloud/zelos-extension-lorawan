@@ -5,6 +5,10 @@ Standalone: the standard library only, nothing from the extension or the SDK.
 ChirpStack's JSON is the protobuf JSON mapping: camelCase keys, enums as names. Some
 releases leave out fields at their default (0, false, "", the first enum value), so
 absent reads as the default.
+
+Every record is timed by the event's `time`: ChirpStack's own choice of GNSS time, else a
+gateway clock within its drift limit, else its own clock. One clock per device, as
+ChirpStack and its other integrations show it.
 """
 
 from __future__ import annotations
@@ -52,8 +56,6 @@ class Gateway:
     gateway_id: str
     rssi: int
     snr: float
-    gw_time_ns: int | None  # GNSS gateways only
-    ns_time_ns: int | None
 
 
 @dataclass(frozen=True)
@@ -129,18 +131,6 @@ def best_gateway(gateways: tuple[Gateway, ...]) -> Gateway | None:
     return max(gateways, key=lambda g: (g.snr, g.rssi), default=None)
 
 
-def uplink_time_ns(gateways: tuple[Gateway, ...], event_ns: int | None) -> int | None:
-    """The best-SNR GNSS gateway's time, else the best gateway's network server time, else
-    the event's."""
-    gnss = best_gateway(tuple(g for g in gateways if g.gw_time_ns is not None))
-    if gnss is not None:
-        return gnss.gw_time_ns
-    best = best_gateway(gateways)
-    if best is not None and best.ns_time_ns is not None:
-        return best.ns_time_ns
-    return event_ns
-
-
 def parse(topic: str, payload: bytes) -> Record | None:
     """One MQTT integration message as a record; None for a topic or event type not traced.
 
@@ -156,7 +146,7 @@ def parse(topic: str, payload: bytes) -> Record | None:
     except ValueError as e:  # UnicodeDecodeError included
         raise NotJson("the payload is not JSON") from e
     if not isinstance(body, dict):
-        raise NotJson("the payload is not a JSON object")
+        raise ValueError("the payload is not a JSON object")
     info = _obj(body, "deviceInfo")
     base = {
         "application_id": m[1],
@@ -174,8 +164,6 @@ def _uplink(body: dict[str, Any], base: dict[str, Any]) -> Uplink:
             gateway_id=_get(rx, "gatewayId", str, ""),
             rssi=_get(rx, "rssi", int, 0),
             snr=_get(rx, "snr", float, 0.0),
-            gw_time_ns=_time(rx, "gwTime"),
-            ns_time_ns=_time(rx, "nsTime"),
         )
         for rx in _get(body, "rxInfo", list, [])
         if isinstance(rx, dict)
@@ -188,7 +176,7 @@ def _uplink(body: dict[str, Any], base: dict[str, Any]) -> Uplink:
     except ValueError as e:
         raise ValueError(f"data is not base64: {e}") from e
     return Uplink(
-        **{**base, "time_ns": uplink_time_ns(gateways, base["time_ns"])},
+        **base,
         dev_addr=_get(body, "devAddr", str, ""),
         f_cnt=_get(body, "fCnt", int, 0),
         f_port=_get(body, "fPort", int, 0),

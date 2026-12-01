@@ -14,10 +14,23 @@ import pytest
 
 from .conftest import ROOT, free_port, read_trace
 
+ENV, PULSE, TRACKER = "a84041000181c001", "a84041000181c002", "a84041000181c003"  # DevEUIs
 DEVICES = {
-    "env-sensor-1": ("join", "uplink", "radio", "status", "port_2"),
-    "pulse-counter-1": ("join", "uplink", "radio", "status", "device_log"),
-    "tracker-1": ("join", "uplink", "radio", "status", "port_3"),
+    ENV: (
+        "join",
+        "uplink",
+        "radio",
+        "status",
+        *(f"data/{k}" for k in ("temperature", "humidity", "battery")),
+    ),
+    PULSE: ("join", "uplink", "radio", "status", "device_log"),
+    TRACKER: (
+        "join",
+        "uplink",
+        "radio",
+        "status",
+        *(f"data/{k}" for k in ("latitude", "longitude", "moving")),
+    ),
 }
 EVENTS = ("_broker", *(f"{d}/{e}" for d, events in DEVICES.items() for e in events))
 
@@ -62,6 +75,6 @@ def test_demo_records_the_trace_layout(tmp_path, prefix, stop, expected):
     output, recorded = run_demo(tmp_path, {"advanced": {"prefix": prefix}}, stop)
     assert set(recorded) == expected
     base = "LoRaWAN/demo" if prefix else "demo"
-    assert 1 in recorded[f"{base}/tracker-1/uplink"]["fcnt_gap"]
-    assert "tracker-1: 1 uplinks lost (fCnt 0 -> 2)" in output
+    assert 1 in recorded[f"{base}/{TRACKER}/uplink"]["fcnt_gap"]
+    assert "tracker-1: 1 uplink lost (fCnt 0 -> 2)" in output
     assert [line for line in output.splitlines() if " WARN" in line or " ERROR" in line] == []

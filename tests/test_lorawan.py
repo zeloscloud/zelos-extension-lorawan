@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import time
 
 import aiomqtt
 import zelos_sdk
@@ -35,7 +36,14 @@ def uplink(f_cnt: int, ms: int, obj: dict | None = None) -> dict:
         "fPort": 2,
         "data": "AQI=",
         "rxInfo": [
-            {"gatewayId": "g1", "rssi": -110, "snr": -3.0, "gwTime": at(ms), "nsTime": at(ms)},
+            {
+                "gatewayId": "g1",
+                "rssi": -110,
+                "snr": -3.0,
+                "gwTime": at(ms),
+                "timeSinceGpsEpoch": "1.0s",
+                "nsTime": at(ms),
+            },
             {"gatewayId": "g2", "rssi": -60, "snr": 9.5, "nsTime": at(ms + 100)},
         ],
         "txInfo": {
@@ -64,14 +72,14 @@ async def running(*clients: ServerClient, prefix: str):
 
 async def test_events_trace_at_chirpstack_time(tmp_path, demo_broker, caplog):
     """Join, uplinks (one lost between them), radio and decoded fields, each at the time
-    ChirpStack gives it; protobuf payloads warn once; a second device with the same name is
-    traced under its DevEUI. The demo's own application is not subscribed, so its traffic
-    stays out."""
+    ChirpStack gives it; protobuf payloads warn once; devices are traced under their DevEUI, so
+    two with the same name stay apart."""
     ns_client = ServerClient("ns", "127.0.0.1", demo_broker.port, application_id=APP)
     messages = [
         ("join", {"time": at(0), "deviceInfo": INFO, "devAddr": "00189440"}),
         ("up", uplink(0, 100, {"temperature": 21.5, "probe": {"ok": True}})),
         ("up", b"\n$3ac7e3c4\x12\x0c\x08\xb7\xe5"),
+        ("up", b"[" * 200_000),  # JSON nested past the recursion limit: not traced, no stop
         ("up", uplink(2, 300, {"temperature": 22.0, "probe": {"ok": False}, "extra": 1})),
         ("up", b"\n$3ac7e3c4\x12\x0c\x08\xb7\xe6"),
         ("join", {"time": at(400), "deviceInfo": INFO, "devAddr": "00189441"}, TWIN),
@@ -88,12 +96,13 @@ async def test_events_trace_at_chirpstack_time(tmp_path, demo_broker, caplog):
             await wait_until(lambda: ns_client.messages >= len(messages))
             listed = await asyncio.to_thread(actions.list_devices)
     recorded = read_trace(trace)
-    dev = "LoRaWAN/ns/Test device"
+    dev = f"LoRaWAN/ns/{DEV_EUI}"
     assert recorded[f"{dev}/join"] == {"dev_addr": ["00189440"], "time_ns": [S]}
     assert recorded[f"LoRaWAN/ns/{TWIN}/join"]["dev_addr"] == ["00189441"]
     up = recorded[f"{dev}/uplink"]
     assert (up["f_cnt"], up["fcnt_gap"], up["payload"]) == ([0, 2], [0, 1], ["0102", "0102"])
-    assert up["time_ns"] == [S + 100_000_000, S + 300_000_000]  # the GNSS gateway's time
+    assert up["device"] == ["Test device", "Test device"]
+    assert up["time_ns"] == [S + 300_000_000, S + 500_000_000]  # ChirpStack's event time
     radio = recorded[f"{dev}/radio"]
     assert (radio["rssi"], radio["snr"], radio["gateways"]) == ([-60, -60], [9.5, 9.5], [2, 2])
     assert (radio["sf"], radio["bw_khz"], radio["frequency_hz"]) == (
@@ -101,19 +110,19 @@ async def test_events_trace_at_chirpstack_time(tmp_path, demo_broker, caplog):
         [125, 125],
         [868100000] * 2,
     )
-    port = recorded[f"{dev}/port_2"]
-    assert (port["temperature"], port["probe_ok"]) == ([21.5, 22.0], [True, False])
-    assert "extra" not in port
+    # One event per decoded key, declared when the key first arrives.
+    assert recorded[f"{dev}/data/temperature"]["value"] == [21.5, 22.0]
+    assert recorded[f"{dev}/data/probe_ok"]["value"] == [True, False]
+    assert recorded[f"{dev}/data/extra"] == {"value": [1.0], "time_ns": [S + 500_000_000]}
     assert problems(caplog) == [
         "[ns] ChirpStack publishes protobuf: set json=true under [integration.mqtt] in "
         "chirpstack.toml",
-        "[ns] Test device port 2: field 'extra' was not in the port's first message, which "
-        "fixes its fields; not traced",
-        f"[ns] Device {TWIN} is named 'Test device' like device {DEV_EUI}; traced as '{TWIN}'",
+        f"[ns] Topic '{BASE}/up': not traced",
     ]
+    assert ns_client.not_traced == 3  # 2 protobuf, the nested JSON
     [server] = listed["servers"]
     devices = {d["dev_eui"]: d for d in server["devices"]}
-    assert devices[TWIN]["device"] == TWIN
+    assert devices[TWIN]["device"] == "Test device"
     assert devices[DEV_EUI] | {"last_seen": None} == {
         "device": "Test device",
         "dev_eui": "0101010101010101",
@@ -122,5 +131,25 @@ async def test_events_trace_at_chirpstack_time(tmp_path, demo_broker, caplog):
         "last_seen": None,
         "uplinks": 2,
         "lost": 1,
+        "missed_offline": 0,
         "ports": [2],
     }
+
+
+async def test_gap_across_a_reconnect_is_offline(tmp_path, demo_broker):
+    """A gap spanning one of our reconnects is uplinks missed while disconnected, not loss."""
+    client = ServerClient("rc", "127.0.0.1", demo_broker.port, application_id=APP)
+    trace = tmp_path / "reconnect.trz"
+    with zelos_sdk.TraceWriter(str(trace)):
+        async with (
+            running(client, prefix="LoRaWAN"),
+            aiomqtt.Client("127.0.0.1", demo_broker.port) as pub,
+        ):
+            await pub.publish(f"{BASE}/up", json.dumps(uplink(0, 100)), qos=1)
+            await wait_until(lambda: client.messages >= 1)
+            client.connected_at_ns = time.time_ns()  # as after a reconnect
+            await pub.publish(f"{BASE}/up", json.dumps(uplink(3, 300)), qos=1)
+            await wait_until(lambda: client.messages >= 2)
+    up = read_trace(trace)[f"LoRaWAN/rc/{DEV_EUI}/uplink"]
+    assert (up["fcnt_gap"], up["fcnt_gap_offline"]) == ([0, 0], [0, 2])
+    assert client.devices[DEV_EUI].summary()["missed_offline"] == 2

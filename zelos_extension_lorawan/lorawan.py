@@ -1,7 +1,7 @@
 """One ChirpStack server traced: its devices' events, each at the time ChirpStack gives it.
 
 Per device, events are declared on first sight under `<device>/`: uplink, radio,
-port_<n> (decoded fields), join, status and device_log.
+data/<key> (each decoded key), join, status and device_log.
 """
 
 from __future__ import annotations
@@ -22,10 +22,12 @@ logger = logging.getLogger(__name__)
 
 D = zelos_sdk.DataType
 UPLINK_FIELDS = (
+    ("device", D.String),
     ("f_cnt", D.UInt32),
     ("f_port", D.UInt8),
     ("confirmed", D.Boolean),
     ("fcnt_gap", D.UInt32),
+    ("fcnt_gap_offline", D.UInt32),
     ("fcnt_reset", D.Boolean),
     ("dr", D.UInt8),
     ("adr", D.Boolean),
@@ -42,16 +44,19 @@ RADIO_FIELDS = (
 JOIN_FIELDS = (("dev_addr", D.String),)
 STATUS_FIELDS = (
     ("margin", D.Int8, "dB"),
-    ("battery", D.Float32, "%"),
-    ("battery_unavailable", D.Boolean),
-    ("external_power", D.Boolean),
+    ("battery_level", D.Float32, "%"),
+    ("battery_level_unavailable", D.Boolean),
+    ("external_power_source", D.Boolean),
 )
-LOG_FIELDS = (("level", D.String), ("code", D.String), ("description", D.String))
+LOG_FIELDS = (
+    ("level", D.String),
+    ("code", D.String),
+    ("description", D.String),
+    ("f_cnt", D.UInt32),
+)
 
 #: Trace types of decoded fields: JSON has one number type.
 DECODED_TYPES = {"bool": D.Boolean, "float64": D.Float64, "string": D.String}
-#: The trace's time column.
-RESERVED_FIELDS = ("time_ns",)
 
 
 def topic_filter(application_id: str) -> str:
@@ -83,25 +88,29 @@ def coerce(kind: str, value: Any) -> Any:
 
 
 @dataclass
-class _Port:
-    """A (device, fPort) event: fields fixed by its first decoded message."""
+class _Decoded:
+    """One decoded key's event (`data/<key>`, field `value`): its type fixed by its first value."""
 
     event: Any  # TraceSourceEvent
-    fields: dict[str, str]  # name -> kind
+    kind: str
 
 
 @dataclass
 class Device:
     dev_eui: str
-    name: str  # trace segment
+    segment: str  # trace path segment: the DevEUI, stable across renames and runs
+    name: str  # ChirpStack device name, as last seen (the DevEUI when it has none)
     application: str
     counter: ns.FrameCounter = field(default_factory=ns.FrameCounter)
     events: dict[str, Any] = field(default_factory=dict)
-    ports: dict[int, _Port | None] = field(default_factory=dict)  # None: nothing traceable
+    ports: set[int] = field(default_factory=set)
+    decoded: dict[str, _Decoded] = field(default_factory=dict)  # key -> its event
     f_cnt: int | None = None
     last_seen_ns: int = 0
     uplinks: int = 0
     lost: int = 0
+    missed_offline: int = 0
+    received_ns: int = 0  # agent clock, last uplink
 
     def summary(self) -> dict[str, Any]:
         seen = datetime.fromtimestamp(self.last_seen_ns / 1e9, UTC) if self.last_seen_ns else None
@@ -113,6 +122,7 @@ class Device:
             "last_seen": seen.isoformat() if seen else None,
             "uplinks": self.uplinks,
             "lost": self.lost,
+            "missed_offline": self.missed_offline,
             "ports": sorted(self.ports),
         }
 
@@ -135,28 +145,30 @@ class ServerClient(BrokerClient):
         )
         self.application_id = application_id
         self.devices: dict[str, Device] = {}  # dev_eui ->
-        self._segments: dict[str, str] = {}  # trace segment -> dev_eui
 
     def on_message(self, topic: str, payload: Any, received_ns: int) -> None:
         super().on_message(topic, payload, received_ns)
         raw = payload if isinstance(payload, bytes | bytearray) else str(payload).encode()
         try:
             record = ns.parse(topic, bytes(raw))
+            if record is not None:
+                self._trace(record, received_ns)
+            elif not topic.endswith(tuple(f"/event/{t}" for t in ns.IGNORED)):
+                self._warn_once(
+                    ("unknown", topic.rsplit("/", 1)[-1]), "Topic '%s': not traced", topic
+                )
         except ns.NotJson:
+            self.not_traced += 1
             self._warn_once(
                 ("protobuf",),
                 "ChirpStack publishes protobuf: set json=true under [integration.mqtt] in "
                 "chirpstack.toml",
             )
-            return
         except ValueError as e:
+            self.not_traced += 1
             self._warn_once((topic,), "Topic '%s': not traced: %s; warned once", topic, e)
-            return
-        if record is None:
-            return
-        try:
-            self._trace(record, received_ns)
-        except Exception:  # a bug: keep tracing the other devices
+        except Exception:  # a bug, or a value the trace refuses: keep tracing the rest
+            self.not_traced += 1
             if (topic, "bug") not in self._warned:
                 self._warned.add((topic, "bug"))
                 logger.exception("[%s] Topic '%s': not traced", self.name, topic)
@@ -164,32 +176,23 @@ class ServerClient(BrokerClient):
     # ─── Trace ──────────────────────────────────────────────────────────────
 
     def _device(self, record: ns.Record) -> Device:
-        """The record's device, named on first sight: the sanitized device name, or the
-        DevEUI when it has none or another device already holds it."""
+        """The record's device, traced under its DevEUI; its name follows ChirpStack."""
         device = self.devices.get(record.dev_eui)
         if device is None:
-            name = record.device_name and zelos_sdk.sanitize_name(record.device_name)
-            if name and name in self._segments:
-                self._warn_once(
-                    ("name", record.dev_eui),
-                    "Device %s is named '%s' like device %s; traced as '%s'",
-                    record.dev_eui,
-                    name,
-                    self._segments[name],
-                    record.dev_eui,
-                )
-                name = ""
-            name = name or zelos_sdk.sanitize_name(record.dev_eui)
-            self._segments[name] = record.dev_eui
             device = self.devices[record.dev_eui] = Device(
-                record.dev_eui, name, record.application_name or record.application_id
+                record.dev_eui,
+                zelos_sdk.sanitize_name(record.dev_eui),
+                record.device_name or record.dev_eui,
+                record.application_name or record.application_id,
             )
+        elif record.device_name:
+            device.name = record.device_name
         return device
 
     def _log(self, device: Device, event: str, fields: tuple[tuple[Any, ...], ...]) -> Any:
         """The device's event, declared on first sight."""
         if event not in device.events:
-            device.events[event] = self._add_event(f"{device.name}/{event}", list(fields))
+            device.events[event] = self._add_event(f"{device.segment}/{event}", list(fields))
         return device.events[event]
 
     def _trace(self, record: ns.Record, received_ns: int) -> None:
@@ -201,32 +204,43 @@ class ServerClient(BrokerClient):
             )
             at = received_ns
         if isinstance(record, ns.Uplink):
-            self._uplink(device, record, at)
+            self._uplink(device, record, at, received_ns)
         elif isinstance(record, ns.Join):
             device.counter.clear()
             self._log(device, "join", JOIN_FIELDS).log_at(at, dev_addr=record.dev_addr)
         elif isinstance(record, ns.Status):
-            self._log(device, "status", STATUS_FIELDS).log_at(
-                at,
-                margin=record.margin,
-                battery=record.battery_level,
-                battery_unavailable=record.battery_unavailable,
-                external_power=record.external_power,
-            )
+            status: dict[str, Any] = {
+                "margin": record.margin,
+                "battery_level_unavailable": record.battery_unavailable,
+                "external_power_source": record.external_power,
+            }
+            if not (record.battery_unavailable or record.external_power):  # else ChirpStack sends 0
+                status["battery_level"] = record.battery_level
+            self._log(device, "status", STATUS_FIELDS).log_at(at, **status)
         elif isinstance(record, ns.Log):
-            self._log(device, "device_log", LOG_FIELDS).log_at(
-                at, level=record.level, code=record.code, description=record.description
-            )
+            row: dict[str, Any] = {
+                "level": record.level,
+                "code": record.code,
+                "description": record.description,
+            }
+            if record.context.get("f_cnt_up", "").isdigit():  # frame counter codes
+                row["f_cnt"] = int(record.context["f_cnt_up"])
+            self._log(device, "device_log", LOG_FIELDS).log_at(at, **row)
 
-    def _uplink(self, device: Device, up: ns.Uplink, at: int) -> None:
+    def _uplink(self, device: Device, up: ns.Uplink, at: int, received_ns: int) -> None:
         last = device.counter.last
         gap, reset = device.counter.update(up.f_cnt)
-        if gap:
+        # A gap spanning one of our reconnects may be uplinks published while we were away.
+        offline = gap if gap and device.received_ns < self.connected_at_ns else 0
+        gap -= offline
+        if gap or offline:
             logger.info(
-                "[%s] %s: %d uplinks lost (fCnt %d -> %d)",
+                "[%s] %s: %d uplink%s %s (fCnt %d -> %d)",
                 self.name,
                 device.name,
-                gap,
+                gap or offline,
+                "" if (gap or offline) == 1 else "s",
+                "lost" if gap else "missed while disconnected",
                 last,
                 up.f_cnt,
             )
@@ -241,12 +255,16 @@ class ServerClient(BrokerClient):
         device.f_cnt, device.last_seen_ns = up.f_cnt, at
         device.uplinks += 1
         device.lost += gap
+        device.missed_offline += offline
+        device.received_ns = received_ns
         self._log(device, "uplink", UPLINK_FIELDS).log_at(
             at,
+            device=device.name,
             f_cnt=up.f_cnt,
             f_port=up.f_port,
             confirmed=up.confirmed,
             fcnt_gap=gap,
+            fcnt_gap_offline=offline,
             fcnt_reset=reset,
             dr=up.dr,
             adr=up.adr,
@@ -258,62 +276,44 @@ class ServerClient(BrokerClient):
         if up.spreading_factor is not None:
             radio |= {"sf": up.spreading_factor, "bw_khz": (up.bandwidth_hz or 0) // 1000}
         self._log(device, "radio", RADIO_FIELDS).log_at(at, **radio)
+        device.ports.add(up.f_port)
         if up.object:
-            self._decoded(device, up.f_port, up.object, at)
-        else:
-            device.ports.setdefault(up.f_port, None)
+            self._decoded(device, up.object, at)
 
-    def _decoded(self, device: Device, f_port: int, obj: dict[str, Any], at: int) -> None:
-        """Decoded fields as `port_<n>`: nested keys joined with `_`, arrays as JSON text.
-        The port's first decoded message fixes its fields."""
-        values: dict[str, Any] = {}
+    def _decoded(self, device: Device, obj: dict[str, Any], at: int) -> None:
+        """Each decoded key as its own event `data/<key>` (nested keys joined with `_`, arrays
+        as JSON text), declared when the key first arrives: a codec may send any subset."""
+        seen: set[str] = set()
         for path, value in ns.flatten(obj).items():
-            name = "_".join(zelos_sdk.sanitize_name(k, kind="field") for k in path)
-            if name in values or name in RESERVED_FIELDS:
+            key = "_".join(zelos_sdk.sanitize_name(k, kind="field") for k in path)
+            if key in seen:
                 self._warn_once(
-                    (device.dev_eui, str(f_port), name),
-                    "%s port %d: field '%s' not traced (a duplicate name, or reserved)",
+                    ("dup", device.dev_eui, key),
+                    "%s: decoded keys collide as '%s'; the later one not traced",
                     device.name,
-                    f_port,
-                    name,
+                    key,
                 )
+                self.not_traced += 1
                 continue
-            values[name] = value
-        port = device.ports.get(f_port)
-        if port is None:
-            if not values:
-                return
-            kinds = {n: kind_of(v) for n, v in values.items()}
-            event = self._add_event(
-                f"{device.name}/port_{f_port}", [(n, DECODED_TYPES[k]) for n, k in kinds.items()]
-            )
-            port = device.ports[f_port] = _Port(event, kinds)
-        row = {}
-        for name, value in values.items():
-            kind = port.fields.get(name)
-            if kind is None:
-                self._warn_once(
-                    (device.dev_eui, str(f_port), name),
-                    "%s port %d: field '%s' was not in the port's first message, which fixes "
-                    "its fields; not traced",
-                    device.name,
-                    f_port,
-                    name,
+            seen.add(key)
+            decoded = device.decoded.get(key)
+            if decoded is None:
+                kind = kind_of(value)
+                event = self._add_event(
+                    f"{device.segment}/data/{key}", [("value", DECODED_TYPES[kind])]
                 )
-                continue
+                decoded = device.decoded[key] = _Decoded(event, kind)
             try:
-                row[name] = coerce(kind, value)
+                decoded.event.log_at(at, value=coerce(decoded.kind, value))
             except ValueError as e:
                 self._warn_once(
-                    (device.dev_eui, str(f_port), name),
-                    "%s port %d: field '%s' not recorded: %s; warned once",
+                    ("type", device.dev_eui, key),
+                    "%s: decoded '%s' not traced: %s; warned once",
                     device.name,
-                    f_port,
-                    name,
+                    key,
                     e,
                 )
-        if row:
-            port.event.log_at(at, **row)
+                self.not_traced += 1
 
     # ─── Introspection ──────────────────────────────────────────────────────
 

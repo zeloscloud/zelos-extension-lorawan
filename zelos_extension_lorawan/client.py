@@ -44,6 +44,7 @@ HEALTH_FIELDS = (
     ("connected", zelos_sdk.DataType.Boolean),
     ("reconnects", zelos_sdk.DataType.UInt32),
     ("messages", zelos_sdk.DataType.UInt64),
+    ("not_traced", zelos_sdk.DataType.UInt64),
 )
 
 
@@ -180,8 +181,12 @@ class BrokerClient:
 
         self.connected = False
         self.ever_connected = False
+        #: When the current connection came up (agent clock); 0 before the first.
+        self.connected_at_ns = 0
         self.reconnects = 0
         self.messages = 0
+        #: Messages, or decoded fields, received but not traced (each also warns once).
+        self.not_traced = 0
         self.last_error = ""
         self.fix = ""
         #: Set after the first connect attempt, whatever its outcome.
@@ -225,6 +230,7 @@ class BrokerClient:
                 connected=self.connected,
                 reconnects=self.reconnects,
                 messages=self.messages,
+                not_traced=self.not_traced,
             )
 
     def on_message(self, topic: str, payload: Any, received_ns: int) -> None:
@@ -290,6 +296,7 @@ class BrokerClient:
         else:
             logger.info("[%s] Connected to %s", self.name, self.address)
         self.connected = self.ever_connected = True
+        self.connected_at_ns = time.time_ns()
         self.last_error = self.fix = ""
         self.contacted.set()
         self._log_health()
@@ -338,6 +345,7 @@ class BrokerClient:
             "last_error": self.last_error,
             "reconnects": self.reconnects,
             "messages": self.messages,
+            "not_traced": self.not_traced,
             "subscriptions": list(self.filters),
         }
 
