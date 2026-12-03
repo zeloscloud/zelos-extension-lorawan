@@ -1,0 +1,25 @@
+name = "LoRaWAN"
+version = "0.1.0"
+description = "Trace LoRaWAN end devices from a ChirpStack network server: uplinks, decoded payloads, radio quality, lost frames, joins, battery status and device logs. TLS client certificates, auto-configure, built-in demo."
+author = "Zelos"
+repository = "https://github.com/zeloscloud/zelos-extension-lorawan"
+# At most 20 keywords and 10 categories. Marketplace search matches both, the name, description,
+# author and repository. Zelos AI sees the name, description and keywords, not the categories.
+keywords = ["lorawan", "lora", "chirpstack", "lpwan", "iot", "gateway", "end device", "rssi", "snr", "uplink", "telemetry", "sensor", "mqtt", "network server"]
+categories = ["IoT", "Wireless", "Industrial"]
+icon = "assets/icon.png"
+readme = "README.md"
+
+[zelos]
+version = ">=26.0.10"
+
+[config]
+schema = "config.schema.json"
+
+[agent]
+runtime = "python"
+entry = "main.py"
+python_version = "3.11"
+
+[package]
+paths = ["LICENSE", "main.py", "zelos_extension_lorawan", "CHANGELOG.md"]
