@@ -161,28 +161,8 @@ async def test_events_trace_at_chirpstack_time(tmp_path, demo_broker, caplog):
         "last_seen": None,
         "uplinks": 2,
         "uplinks_lost": 1,
-        "uplinks_missed_offline": 0,
         "ports": [2],
     }
-
-
-async def test_gap_across_a_reconnect_is_offline(tmp_path, demo_broker):
-    """A gap spanning one of our reconnects is uplinks missed while disconnected, not loss."""
-    client = ServerClient("rc", "127.0.0.1", demo_broker.port, application_id=APP)
-    trace = tmp_path / "reconnect.trz"
-    with zelos_sdk.TraceWriter(str(trace)):
-        async with (
-            running(client, prefix="LoRaWAN"),
-            aiomqtt.Client("127.0.0.1", demo_broker.port) as pub,
-        ):
-            await pub.publish(f"{BASE}/up", json.dumps(uplink(0, 100)), qos=1)
-            await wait_until(lambda: client.messages >= 1)
-            client.connections += 1  # as after a reconnect
-            await pub.publish(f"{BASE}/up", json.dumps(uplink(3, 300)), qos=1)
-            await wait_until(lambda: client.messages >= 2)
-    up = read_trace(trace)[f"LoRaWAN/rc/{DEV_EUI}/uplink"]
-    assert (up["f_cnt_gap"], up["f_cnt_gap_offline"]) == ([0, 0], [0, 2])
-    assert client.devices[DEV_EUI].summary()["uplinks_missed_offline"] == 2
 
 
 def test_a_string_key_refuses_numbers_and_bools():

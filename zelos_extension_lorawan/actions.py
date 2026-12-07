@@ -87,7 +87,7 @@ def get_status(server: str = "") -> dict[str, Any]:
 @zelos_sdk.action(
     "List Devices",
     "Devices seen so far: name, DevEUI, application, last frame counter, last seen, "
-    "uplinks, uplinks lost, uplinks missed while disconnected, ports; every server when omitted",
+    "uplinks, uplinks lost, ports; every server when omitted",
     read_only=True,
     hidden=True,
 )

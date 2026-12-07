@@ -181,8 +181,6 @@ class BrokerClient:
 
         self.connected = False
         self.ever_connected = False
-        #: Connections made so far: a gap across two of them spans a disconnect.
-        self.connections = 0
         self.reconnects = 0
         self.messages = 0
         #: Messages, or decoded fields, received but not traced (each also warns once).
@@ -296,7 +294,6 @@ class BrokerClient:
         else:
             logger.info("[%s] Connected to %s", self.name, self.address)
         self.connected = self.ever_connected = True
-        self.connections += 1
         self.last_error = self.fix = ""
         self.contacted.set()
         self._log_health()

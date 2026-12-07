@@ -27,8 +27,6 @@ UPLINK_FIELDS = (
     ("f_port", D.UInt8),
     ("confirmed", D.Boolean),
     ("f_cnt_gap", D.UInt32),
-    ("f_cnt_gap_offline", D.UInt32),
-    ("f_cnt_reset", D.Boolean),
     ("dr", D.UInt8),
     ("adr", D.Boolean),
     ("payload", D.String),
@@ -116,8 +114,6 @@ class Device:
     last_seen_ns: int = 0
     uplinks: int = 0
     lost: int = 0
-    missed_offline: int = 0
-    connection: int = 0  # the server connection its last uplink or join arrived on
 
     def summary(self) -> dict[str, Any]:
         seen = datetime.fromtimestamp(self.last_seen_ns / 1e9, UTC) if self.last_seen_ns else None
@@ -129,7 +125,6 @@ class Device:
             "last_seen": seen.isoformat() if seen else None,
             "uplinks": self.uplinks,
             "uplinks_lost": self.lost,
-            "uplinks_missed_offline": self.missed_offline,
             "ports": sorted(self.ports),
         }
 
@@ -223,7 +218,6 @@ class ServerClient(BrokerClient):
             self._uplink(device, record, at)
         elif isinstance(record, ns.Join):
             device.counter.clear()
-            device.connection = self.connections
             self._log(device, "join", JOIN_FIELDS).log_at(at, dev_addr=record.dev_addr)
         elif isinstance(record, ns.Status):
             status: dict[str, Any] = {
@@ -247,17 +241,13 @@ class ServerClient(BrokerClient):
     def _uplink(self, device: Device, up: ns.Uplink, at: int) -> None:
         last = device.counter.last
         gap, reset = device.counter.update(up.f_cnt)
-        # A gap spanning one of our reconnects may be uplinks published while we were away.
-        offline = gap if gap and device.connection != self.connections else 0
-        gap -= offline
-        if gap or offline:
+        if gap:
             logger.info(
-                "[%s] %s: %d uplink%s %s (fCnt %d -> %d)",
+                "[%s] %s: %d uplink%s lost (fCnt %d -> %d)",
                 self.name,
                 device.name,
-                gap or offline,
-                "" if (gap or offline) == 1 else "s",
-                "lost" if gap else "missed while disconnected",
+                gap,
+                "" if gap == 1 else "s",
                 last,
                 up.f_cnt,
             )
@@ -272,8 +262,6 @@ class ServerClient(BrokerClient):
         device.f_cnt, device.last_seen_ns = up.f_cnt, at
         device.uplinks += 1
         device.lost += gap
-        device.missed_offline += offline
-        device.connection = self.connections
         self._log(device, "uplink", UPLINK_FIELDS).log_at(
             at,
             device=device.name,
@@ -281,8 +269,6 @@ class ServerClient(BrokerClient):
             f_port=up.f_port,
             confirmed=up.confirmed,
             f_cnt_gap=gap,
-            f_cnt_gap_offline=offline,
-            f_cnt_reset=reset,
             dr=up.dr,
             adr=up.adr,
             payload=up.data.hex(),
