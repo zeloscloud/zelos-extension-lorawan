@@ -274,7 +274,8 @@ class ServerClient(BrokerClient):
             payload=up.data.hex(),
             **({"ns_time": up.ns_time_ns} if up.ns_time_ns is not None else {}),
         )
-        if up.ns_time_ns is not None and abs(at - up.ns_time_ns) > DRIFT_NS:
+        # Only on the event's own time: a fallback to our receive time says nothing of a gateway.
+        if up.ns_time_ns is not None and at == up.time_ns and abs(at - up.ns_time_ns) > DRIFT_NS:
             self._warn_once(
                 ("drift", device.dev_eui),
                 "%s: event time %+.0f s from ChirpStack's receive time (uplink.ns_time): a "

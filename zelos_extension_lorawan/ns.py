@@ -171,7 +171,7 @@ def _uplink(body: dict[str, Any], base: dict[str, Any]) -> Uplink:
         if isinstance(rx, dict)
     )
     rx_info = [rx for rx in _get(body, "rxInfo", list, []) if isinstance(rx, dict)]
-    ns_times = [t for rx in rx_info if (t := _time(rx, "nsTime")) is not None]
+    ns_times = [t for rx in rx_info if (t := _aux_time(rx, "nsTime")) is not None]
     tx = _obj(body, "txInfo")
     lora = _obj(_obj(tx, "modulation"), "lora")
     obj = body.get("object")
@@ -247,6 +247,15 @@ def _obj(obj: dict[str, Any], key: str) -> dict[str, Any]:
 def _time(obj: dict[str, Any], key: str) -> int | None:
     text = _get(obj, key, str, "")
     return time_ns(text) if text else None
+
+
+def _aux_time(obj: dict[str, Any], key: str) -> int | None:
+    """An auxiliary time: None when absent, malformed or past int64 ns, never failing the record."""
+    try:
+        t = _time(obj, key)
+    except ValueError:
+        return None
+    return t if t is not None and -(2**63) <= t < 2**63 else None
 
 
 def _enum(obj: dict[str, Any], key: str, names: tuple[str, ...]) -> str:
