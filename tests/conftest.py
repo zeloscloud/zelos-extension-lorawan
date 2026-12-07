@@ -46,6 +46,14 @@ def problems(caplog: pytest.LogCaptureFixture) -> list[str]:
     ]
 
 
+def ns_list(table: pa.Table | None, column: str) -> list:
+    """A column's values; timestamps as integer ns (to_pylist would round them to us)."""
+    if table is None:
+        return []
+    col = table.column(column)
+    return (col.cast(pa.int64()) if pa.types.is_timestamp(col.type) else col).to_pylist()
+
+
 def read_trace(path: Path) -> dict[str, dict[str, list]]:
     """{"<source>/<event>": {field: [values in time order], "time_ns": [...]}} as recorded."""
     out: dict[str, dict[str, list]] = {}
@@ -61,10 +69,7 @@ def read_trace(path: Path) -> dict[str, dict[str, list]]:
                 ).to_arrow()
                 table = pa.ipc.open_stream(data).read_all() if data else None
                 columns = {f.name: f"{key}.{f.name}" for f in event.fields} | {"time_ns": "time_ns"}
-                out[key] = {
-                    name: table.column(column).to_pylist() if table else []
-                    for name, column in columns.items()
-                }
+                out[key] = {name: ns_list(table, column) for name, column in columns.items()}
     return out
 
 

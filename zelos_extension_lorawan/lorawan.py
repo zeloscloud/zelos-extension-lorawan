@@ -32,7 +32,10 @@ UPLINK_FIELDS = (
     ("dr", D.UInt8),
     ("adr", D.Boolean),
     ("payload", D.String),
+    ("ns_time", D.TimestampNs),
 )
+#: ChirpStack's drift bound for gateway clocks (`rx_timestamp_max_drift`); it applies none to GNSS.
+DRIFT_NS = 30 * 1_000_000_000
 RADIO_FIELDS = (
     ("rssi", D.Int16, "dBm"),
     ("snr", D.Float32, "dB"),
@@ -208,6 +211,14 @@ class ServerClient(BrokerClient):
                 ("time",), "ChirpStack events carry no time; traced at their receive time"
             )
             at = received_ns
+        elif not -(2**63) <= at < 2**63:
+            self._warn_once(
+                ("range", device.dev_eui),
+                "%s: event time %d ns is out of the trace's range; traced at its receive time",
+                device.name,
+                at,
+            )
+            at = received_ns
         if isinstance(record, ns.Uplink):
             self._uplink(device, record, at)
         elif isinstance(record, ns.Join):
@@ -275,7 +286,16 @@ class ServerClient(BrokerClient):
             dr=up.dr,
             adr=up.adr,
             payload=up.data.hex(),
+            **({"ns_time": up.ns_time_ns} if up.ns_time_ns is not None else {}),
         )
+        if up.ns_time_ns is not None and abs(at - up.ns_time_ns) > DRIFT_NS:
+            self._warn_once(
+                ("drift", device.dev_eui),
+                "%s: event time %+.0f s from ChirpStack's receive time (uplink.ns_time): a "
+                "gateway clock may be off; rows stay on the event time; warned once",
+                device.name,
+                (at - up.ns_time_ns) / 1e9,
+            )
         radio: dict[str, Any] = {"gateways": len(up.gateways), "frequency_hz": up.frequency_hz}
         if best := up.best:
             radio |= {"rssi": best.rssi, "snr": best.snr}

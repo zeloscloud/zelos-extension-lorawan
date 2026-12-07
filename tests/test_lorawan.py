@@ -88,6 +88,9 @@ async def test_events_trace_at_chirpstack_time(tmp_path, demo_broker, caplog):
         ),
         ("up", b"\n$3ac7e3c4\x12\x0c\x08\xb7\xe6"),
         ("join", {"time": at(400), "deviceInfo": INFO, "devAddr": "00189441"}, TWIN),
+        # A GNSS clock an hour ahead (chirpstack#732): kept, warned against ChirpStack's time.
+        ("up", uplink(0, 500) | {"time": "2022-07-18T10:34:15.700Z"}, TWIN),
+        ("up", uplink(1, 600) | {"time": "9999-12-31T00:00:00Z"}, TWIN),  # past int64 ns
         (
             "status",
             {"time": at(450), "deviceInfo": INFO, "margin": 7, "externalPowerSource": True},
@@ -119,6 +122,11 @@ async def test_events_trace_at_chirpstack_time(tmp_path, demo_broker, caplog):
     assert (up["f_cnt"], up["fcnt_gap"], up["payload"]) == ([0, 2], [0, 1], ["0102", "0102"])
     assert up["device"] == ["Test device", "Test device"]
     assert up["time_ns"] == [S + 300_000_000, S + 500_000_000]  # ChirpStack's event time
+    assert up["ns_time"] == [S + 100_000_000, S + 300_000_000]  # its earliest receive time
+    twin = recorded[f"LoRaWAN/ns/{TWIN}/uplink"]
+    assert (
+        twin["time_ns"][0] == S + 3600_700_000_000 and twin["time_ns"][1] > twin["time_ns"][0]
+    )  # received now
     radio = recorded[f"{dev}/radio"]
     assert (radio["rssi"], radio["snr"], radio["gateways"]) == ([-60, -60], [9.5, 9.5], [2, 2])
     assert (radio["sf"], radio["bw_khz"], radio["frequency_hz"]) == (
@@ -136,6 +144,10 @@ async def test_events_trace_at_chirpstack_time(tmp_path, demo_broker, caplog):
         f"[ns] Topic '{BASE}/up': not traced",
         "[ns] Test device: decoded keys probe.ok and probe_ok collide as 'probe_ok'; the later "
         "one not traced",
+        "[ns] Test device: event time +3600 s from ChirpStack's receive time (uplink.ns_time): "
+        "a gateway clock may be off; rows stay on the event time; warned once",
+        "[ns] Test device: event time 253402214400000000000 ns is out of the trace's range; "
+        "traced at its receive time",
     ]
     assert ns_client.not_traced == 4  # 2 protobuf, the nested JSON, the colliding key
     [server] = listed["servers"]

@@ -5,7 +5,7 @@ A Zelos extension for LoRaWAN. Trace every end device a ChirpStack network serve
 ## Features
 
 - 📡 **Every device**: Each device's events are traced as they arrive, under its DevEUI
-- ⏱️ **Network time**: Every row carries ChirpStack's event time: GNSS time when a gateway has it, as ChirpStack and its other integrations show it
+- ⏱️ **Network time**: Every row carries ChirpStack's event time: GNSS time when a gateway has it, as ChirpStack and its other integrations show it. Each uplink also records ChirpStack's own receive time, and a device whose event time is more than 30 s from it is warned about: a gateway clock may be off
 - 📉 **Lost uplinks**: Frame counter gaps and resets per device, logged as they happen
 - 🔍 **Decoded payloads**: Each key a device profile codec decodes becomes its own event; raw payloads are kept as hex
 - 📶 **Radio**: RSSI and SNR of the best gateway, gateway count, spreading factor, bandwidth and frequency
@@ -126,7 +126,7 @@ With the default prefix, one source carries every server. Each device is traced 
 
 | Event | Fields |
 |---|---|
-| `uplink` | `device` (ChirpStack device name), `f_cnt`, `f_port`, `confirmed`, `fcnt_gap` (uplinks missing before this one, by frame counter), `fcnt_gap_offline` (the same, when the gap spans a reconnect of this extension: uplinks published while it was disconnected), `fcnt_reset`, `dr`, `adr`, `payload` (hex) |
+| `uplink` | `device` (ChirpStack device name), `f_cnt`, `f_port`, `confirmed`, `fcnt_gap` (uplinks missing before this one, by frame counter), `fcnt_gap_offline` (the same, when the gap spans a reconnect of this extension: uplinks published while it was disconnected), `fcnt_reset`, `dr`, `adr`, `payload` (hex), `ns_time` (when ChirpStack first received the uplink, by its own clock) |
 | `radio` | `rssi` (dBm) and `snr` (dB) of the best gateway, `gateways`, `sf`, `bw_khz`, `frequency_hz` |
 | `data/<key>` | `value`: one event per key the codec decodes (nested keys joined with `_`), declared when the key first arrives. A key's first value sets its type; a later value of another type is not traced, warned once and counted in `not_traced`, as is a key that sanitizes to a name another key already took (`probe_ok` after `probe.ok`). A key decoded on several ports is one series |
 | `join` | `dev_addr` |

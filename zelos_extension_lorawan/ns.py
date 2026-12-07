@@ -6,9 +6,9 @@ ChirpStack's JSON is the protobuf JSON mapping: camelCase keys, enums as names. 
 releases leave out fields at their default (0, false, "", the first enum value), so
 absent reads as the default.
 
-Every record is timed by the event's `time`: ChirpStack's own choice of GNSS time, else a
-gateway clock within its drift limit, else its own clock. One clock per device, as
-ChirpStack and its other integrations show it.
+Every record is timed by the event's `time`, as ChirpStack's other integrations show it:
+GNSS time when a gateway that heard the uplink has it (unchecked by ChirpStack), else a gateway
+clock within its drift limit, else ChirpStack's clock, which some log events always use.
 """
 
 from __future__ import annotations
@@ -85,6 +85,8 @@ class Uplink(Event):
     #: LoRa modulation; None for FSK and LR-FHSS.
     bandwidth_hz: int | None = None
     spreading_factor: int | None = None
+    #: ChirpStack's receive time: the earliest gateway `nsTime`.
+    ns_time_ns: int | None = None
 
     @property
     def best(self) -> Gateway | None:
@@ -168,6 +170,8 @@ def _uplink(body: dict[str, Any], base: dict[str, Any]) -> Uplink:
         for rx in _get(body, "rxInfo", list, [])
         if isinstance(rx, dict)
     )
+    rx_info = [rx for rx in _get(body, "rxInfo", list, []) if isinstance(rx, dict)]
+    ns_times = [t for rx in rx_info if (t := _time(rx, "nsTime")) is not None]
     tx = _obj(body, "txInfo")
     lora = _obj(_obj(tx, "modulation"), "lora")
     obj = body.get("object")
@@ -189,6 +193,7 @@ def _uplink(body: dict[str, Any], base: dict[str, Any]) -> Uplink:
         frequency_hz=_get(tx, "frequency", int, 0),
         bandwidth_hz=_get(lora, "bandwidth", int, 0) if lora else None,
         spreading_factor=_get(lora, "spreadingFactor", int, 0) if lora else None,
+        ns_time_ns=min(ns_times, default=None),
     )
 
 
