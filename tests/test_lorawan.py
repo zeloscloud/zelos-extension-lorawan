@@ -119,7 +119,7 @@ async def test_events_trace_at_chirpstack_time(tmp_path, demo_broker, caplog):
         "time_ns": [S + 450_000_000],
     }
     up = recorded[f"{dev}/uplink"]
-    assert (up["f_cnt"], up["fcnt_gap"], up["payload"]) == ([0, 2], [0, 1], ["0102", "0102"])
+    assert (up["f_cnt"], up["f_cnt_gap"], up["payload"]) == ([0, 2], [0, 1], ["0102", "0102"])
     assert up["device"] == ["Test device", "Test device"]
     assert up["time_ns"] == [S + 300_000_000, S + 500_000_000]  # ChirpStack's event time
     assert up["ns_time"] == [S + 100_000_000, S + 300_000_000]  # its earliest receive time
@@ -129,9 +129,9 @@ async def test_events_trace_at_chirpstack_time(tmp_path, demo_broker, caplog):
     )  # received now
     radio = recorded[f"{dev}/radio"]
     assert (radio["rssi"], radio["snr"], radio["gateways"]) == ([-60, -60], [9.5, 9.5], [2, 2])
-    assert (radio["sf"], radio["bw_khz"], radio["frequency_hz"]) == (
+    assert (radio["spreading_factor"], radio["bandwidth_hz"], radio["frequency_hz"]) == (
         [7, 7],
-        [125, 125],
+        [125000, 125000],
         [868100000] * 2,
     )
     # One event per decoded key, declared when the key first arrives.
@@ -160,8 +160,8 @@ async def test_events_trace_at_chirpstack_time(tmp_path, demo_broker, caplog):
         "f_cnt": 2,
         "last_seen": None,
         "uplinks": 2,
-        "lost": 1,
-        "missed_offline": 0,
+        "uplinks_lost": 1,
+        "uplinks_missed_offline": 0,
         "ports": [2],
     }
 
@@ -181,8 +181,8 @@ async def test_gap_across_a_reconnect_is_offline(tmp_path, demo_broker):
             await pub.publish(f"{BASE}/up", json.dumps(uplink(3, 300)), qos=1)
             await wait_until(lambda: client.messages >= 2)
     up = read_trace(trace)[f"LoRaWAN/rc/{DEV_EUI}/uplink"]
-    assert (up["fcnt_gap"], up["fcnt_gap_offline"]) == ([0, 0], [0, 2])
-    assert client.devices[DEV_EUI].summary()["missed_offline"] == 2
+    assert (up["f_cnt_gap"], up["f_cnt_gap_offline"]) == ([0, 0], [0, 2])
+    assert client.devices[DEV_EUI].summary()["uplinks_missed_offline"] == 2
 
 
 def test_a_string_key_refuses_numbers_and_bools():

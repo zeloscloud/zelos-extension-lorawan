@@ -26,9 +26,9 @@ UPLINK_FIELDS = (
     ("f_cnt", D.UInt32),
     ("f_port", D.UInt8),
     ("confirmed", D.Boolean),
-    ("fcnt_gap", D.UInt32),
-    ("fcnt_gap_offline", D.UInt32),
-    ("fcnt_reset", D.Boolean),
+    ("f_cnt_gap", D.UInt32),
+    ("f_cnt_gap_offline", D.UInt32),
+    ("f_cnt_reset", D.Boolean),
     ("dr", D.UInt8),
     ("adr", D.Boolean),
     ("payload", D.String),
@@ -40,8 +40,8 @@ RADIO_FIELDS = (
     ("rssi", D.Int16, "dBm"),
     ("snr", D.Float32, "dB"),
     ("gateways", D.UInt8),
-    ("sf", D.UInt8),
-    ("bw_khz", D.UInt16, "kHz"),
+    ("spreading_factor", D.UInt8),
+    ("bandwidth_hz", D.UInt32, "Hz"),
     ("frequency_hz", D.UInt32, "Hz"),
 )
 JOIN_FIELDS = (("dev_addr", D.String),)
@@ -128,8 +128,8 @@ class Device:
             "f_cnt": self.f_cnt,
             "last_seen": seen.isoformat() if seen else None,
             "uplinks": self.uplinks,
-            "lost": self.lost,
-            "missed_offline": self.missed_offline,
+            "uplinks_lost": self.lost,
+            "uplinks_missed_offline": self.missed_offline,
             "ports": sorted(self.ports),
         }
 
@@ -280,9 +280,9 @@ class ServerClient(BrokerClient):
             f_cnt=up.f_cnt,
             f_port=up.f_port,
             confirmed=up.confirmed,
-            fcnt_gap=gap,
-            fcnt_gap_offline=offline,
-            fcnt_reset=reset,
+            f_cnt_gap=gap,
+            f_cnt_gap_offline=offline,
+            f_cnt_reset=reset,
             dr=up.dr,
             adr=up.adr,
             payload=up.data.hex(),
@@ -300,7 +300,7 @@ class ServerClient(BrokerClient):
         if best := up.best:
             radio |= {"rssi": best.rssi, "snr": best.snr}
         if up.spreading_factor is not None:
-            radio |= {"sf": up.spreading_factor, "bw_khz": (up.bandwidth_hz or 0) // 1000}
+            radio |= {"spreading_factor": up.spreading_factor, "bandwidth_hz": up.bandwidth_hz}
         self._log(device, "radio", RADIO_FIELDS).log_at(at, **radio)
         device.ports.add(up.f_port)
         if up.object:

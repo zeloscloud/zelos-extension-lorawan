@@ -75,6 +75,6 @@ def test_demo_records_the_trace_layout(tmp_path, prefix, stop, expected):
     output, recorded = run_demo(tmp_path, {"advanced": {"prefix": prefix}}, stop)
     assert set(recorded) == expected
     base = "LoRaWAN/demo" if prefix else "demo"
-    assert 1 in recorded[f"{base}/{TRACKER}/uplink"]["fcnt_gap"]
+    assert 1 in recorded[f"{base}/{TRACKER}/uplink"]["f_cnt_gap"]
     assert "tracker-1: 1 uplink lost (fCnt 0 -> 2)" in output
     assert [line for line in output.splitlines() if " WARN" in line or " ERROR" in line] == []

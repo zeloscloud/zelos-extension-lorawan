@@ -126,14 +126,14 @@ With the default prefix, one source carries every server. Each device is traced 
 
 | Event | Fields |
 |---|---|
-| `uplink` | `device` (ChirpStack device name), `f_cnt`, `f_port`, `confirmed`, `fcnt_gap` (uplinks missing before this one, by frame counter), `fcnt_gap_offline` (the same, when the gap spans a reconnect of this extension: uplinks published while it was disconnected), `fcnt_reset`, `dr`, `adr`, `payload` (hex), `ns_time` (when ChirpStack first received the uplink, by its own clock) |
-| `radio` | `rssi` (dBm) and `snr` (dB) of the best gateway, `gateways`, `sf`, `bw_khz`, `frequency_hz` |
+| `uplink` | `device` (ChirpStack device name), `f_cnt`, `f_port`, `confirmed`, `f_cnt_gap` (uplinks missing before this one, by frame counter), `f_cnt_gap_offline` (the same, when the gap spans a reconnect of this extension: uplinks published while it was disconnected), `f_cnt_reset`, `dr`, `adr`, `payload` (hex), `ns_time` (when ChirpStack first received the uplink, by its own clock) |
+| `radio` | `rssi` (dBm) and `snr` (dB) of the best gateway, `gateways`, `spreading_factor`, `bandwidth_hz`, `frequency_hz` |
 | `data/<key>` | `value`: one event per key the codec decodes (nested keys joined with `_`), declared when the key first arrives. A key's first value sets its type; a later value of another type is not traced, warned once and counted in `not_traced`, as is a key that sanitizes to a name another key already took (`probe_ok` after `probe.ok`). A key decoded on several ports is one series |
 | `join` | `dev_addr` |
 | `status` | `margin` (dB, the device's demodulation margin), `battery_level` (%, absent on external power or when unavailable), `battery_level_unavailable`, `external_power_source`; sent when the device profile sets a device-status request interval |
 | `device_log` | `level`, `code`, `description`, `f_cnt` (frame counter codes) |
 
-With ChirpStack's default frame counter validation, a counter reset shows in `device_log` (`UPLINK_F_CNT_RESET`); `fcnt_reset` marks a counter that goes backwards on a device without that validation.
+With ChirpStack's default frame counter validation, a counter reset shows in `device_log` (`UPLINK_F_CNT_RESET`); `f_cnt_reset` marks a counter that goes backwards on a device without that validation.
 
 Events appear as each device first sends them. Every row is timed by ChirpStack's event time. A decoded key's first value fixes its type. A join restarts the device's frame counter at 0; a counter that goes backwards is recorded as a reset. `_broker` records `connected`, `reconnects`, `messages` and `not_traced` (messages or decoded fields received but not traced, each kind warned once) on connect, on disconnect and every 5 s.
 
