@@ -5,7 +5,7 @@
 ### Added
 
 - Trace LoRaWAN end devices from one or more ChirpStack v4 MQTT integrations (`servers[]`), every application or one per server (`application_id`), with shared settings and per-server defaults under `advanced`.
-- Per device, traced under its DevEUI: `uplink` (ChirpStack device name, frame counter, port, gap and reset, data rate, ADR, payload as hex), `radio` (best gateway's RSSI and SNR, gateway count, spreading factor, bandwidth, frequency), `data/<key>` (each key a codec decodes), `join`, `status` and `device_log` events, declared as each first arrives.
+- Per device, traced under its DevEUI: `uplink` (ChirpStack device name, frame counter, port, gap and reset, data rate, ADR, payload as hex), `radio` (best gateway's RSSI and SNR, gateway count, spreading factor, bandwidth, frequency), `data/<key>` (each key a codec decodes, one series across ports), `join`, `status` and `device_log` events, declared as each first arrives.
 - Rows timed by ChirpStack's event time (GNSS time when a gateway has it).
 - Lost uplinks and frame counter resets logged as they happen; a gap spanning a reconnect is recorded apart, as uplinks missed while disconnected.
 - TLS per server, the broker's certificate and host name verified against a CA file or the system trust store, and client certificates (ChirpStack's per-application certificates) for mutual TLS.

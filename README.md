@@ -128,7 +128,7 @@ With the default prefix, one source carries every server. Each device is traced 
 |---|---|
 | `uplink` | `device` (ChirpStack device name), `f_cnt`, `f_port`, `confirmed`, `fcnt_gap` (uplinks missing before this one, by frame counter), `fcnt_gap_offline` (the same, when the gap spans a reconnect of this extension: uplinks published while it was disconnected), `fcnt_reset`, `dr`, `adr`, `payload` (hex) |
 | `radio` | `rssi` (dBm) and `snr` (dB) of the best gateway, `gateways`, `sf`, `bw_khz`, `frequency_hz` |
-| `data/<key>` | `value`: one event per key the codec decodes (nested keys joined with `_`), declared when the key first arrives |
+| `data/<key>` | `value`: one event per key the codec decodes (nested keys joined with `_`), declared when the key first arrives. A key's first value sets its type; a later value of another type is not traced, warned once and counted in `not_traced`, as is a key that sanitizes to a name another key already took (`probe_ok` after `probe.ok`). A key decoded on several ports is one series |
 | `join` | `dev_addr` |
 | `status` | `margin` (dB, the device's demodulation margin), `battery_level` (%, absent on external power or when unavailable), `battery_level_unavailable`, `external_power_source`; sent when the device profile sets a device-status request interval |
 | `device_log` | `level`, `code`, `description`, `f_cnt` (frame counter codes) |

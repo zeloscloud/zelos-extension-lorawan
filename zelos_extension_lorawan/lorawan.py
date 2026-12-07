@@ -91,10 +91,12 @@ def coerce(kind: str, value: Any) -> Any:
 
 @dataclass
 class _Decoded:
-    """One decoded key's event (`data/<key>`, field `value`): its type fixed by its first value."""
+    """One decoded key's event (`data/<key>`, field `value`): its type fixed by its first value,
+    its name by the first codec key path that sanitized to it."""
 
     event: Any  # TraceSourceEvent
     kind: str
+    path: tuple[str, ...]
 
 
 @dataclass
@@ -287,27 +289,27 @@ class ServerClient(BrokerClient):
     def _decoded(self, device: Device, obj: dict[str, Any], at: int) -> None:
         """Each decoded key as its own event `data/<key>` (nested keys joined with `_`, arrays
         as JSON text), declared when the key first arrives: a codec may send any subset."""
-        seen: set[str] = set()
         for path, value in ns.flatten(obj).items():
             key = "_".join(zelos_sdk.sanitize_name(k, kind="field") for k in path)
-            if key in seen:
+            decoded = device.decoded.get(key)
+            if decoded is not None and decoded.path != path:  # e.g. `a.b` after `{"a": {"b"}}`
                 self._warn_once(
                     ("dup", device.dev_eui, key),
-                    "%s: decoded keys collide as '%s'; the later one not traced",
+                    "%s: decoded keys %s and %s collide as '%s'; the later one not traced",
                     device.name,
+                    ".".join(decoded.path),
+                    ".".join(path),
                     key,
                 )
                 self.not_traced += 1
                 continue
-            seen.add(key)
             try:
-                decoded = device.decoded.get(key)
                 if decoded is None:
                     kind = kind_of(value)
                     event = self._add_event(
                         f"{device.segment}/data/{key}", [("value", DECODED_TYPES[kind])]
                     )
-                    decoded = device.decoded[key] = _Decoded(event, kind)
+                    decoded = device.decoded[key] = _Decoded(event, kind, path)
                 decoded.event.log_at(at, value=coerce(decoded.kind, value))
             except ValueError as e:  # a type change, or a name the trace refuses
                 self._warn_once(

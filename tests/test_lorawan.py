@@ -72,15 +72,20 @@ async def running(*clients: ServerClient, prefix: str):
 
 async def test_events_trace_at_chirpstack_time(tmp_path, demo_broker, caplog):
     """Join, uplinks (one lost between them), radio and decoded fields, each at the time
-    ChirpStack gives it; protobuf payloads warn once; devices are traced under their DevEUI, so
-    two with the same name stay apart."""
+    ChirpStack gives it; protobuf payloads and colliding decoded keys warn once; devices are
+    traced under their DevEUI, so two with the same name stay apart."""
     ns_client = ServerClient("ns", "127.0.0.1", demo_broker.port, application_id=APP)
     messages = [
         ("join", {"time": at(0), "deviceInfo": INFO, "devAddr": "00189440"}),
         ("up", uplink(0, 100, {"temperature": 21.5, "probe": {"ok": True}})),
         ("up", b"\n$3ac7e3c4\x12\x0c\x08\xb7\xe5"),
         ("up", b"[" * 200_000),  # JSON nested past the recursion limit: not traced, no stop
-        ("up", uplink(2, 300, {"temperature": 22.0, "probe": {"ok": False}, "extra": 1})),
+        (  # `probe_ok` sanitizes to the name `probe.ok` took an uplink earlier: not traced
+            "up",
+            uplink(
+                2, 300, {"temperature": 22.0, "probe": {"ok": False}, "probe_ok": 0, "extra": 1}
+            ),
+        ),
         ("up", b"\n$3ac7e3c4\x12\x0c\x08\xb7\xe6"),
         ("join", {"time": at(400), "deviceInfo": INFO, "devAddr": "00189441"}, TWIN),
         (
@@ -129,8 +134,10 @@ async def test_events_trace_at_chirpstack_time(tmp_path, demo_broker, caplog):
         "[ns] ChirpStack publishes protobuf: set json=true under [integration.mqtt] in "
         "chirpstack.toml",
         f"[ns] Topic '{BASE}/up': not traced",
+        "[ns] Test device: decoded keys probe.ok and probe_ok collide as 'probe_ok'; the later "
+        "one not traced",
     ]
-    assert ns_client.not_traced == 3  # 2 protobuf, the nested JSON
+    assert ns_client.not_traced == 4  # 2 protobuf, the nested JSON, the colliding key
     [server] = listed["servers"]
     devices = {d["dev_eui"]: d for d in server["devices"]}
     assert devices[TWIN]["device"] == "Test device"
