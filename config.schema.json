@@ -1,0 +1,209 @@
+{
+  "$comment": "LoRaWAN extension configuration schema. See https://docs.zeloscloud.io/sdk/how-to/develop-extensions/#configuration",
+  "type": "object",
+  "title": "LoRaWAN Configuration",
+  "description": "Configure the ChirpStack MQTT integrations traced",
+  "ui:options": {
+    "autoconfig": "LoRaWAN/auto_config"
+  },
+  "properties": {
+    "servers": {
+      "type": "array",
+      "title": "Servers",
+      "description": "ChirpStack MQTT integrations to trace. Click 'Add' to add a server, or use Auto-configure to check the servers here (none: it looks for MQTT brokers on this machine).",
+      "default": [],
+      "items": {
+        "type": "object",
+        "title": "Server",
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Label this server appears under in the trace and the `server` parameter of the actions. Defaults to the host (e.g. localhost, 192_168_1_10).",
+            "default": "",
+            "ui:placeholder": "defaults to host"
+          },
+          "host": {
+            "type": "string",
+            "title": "Host",
+            "description": "Host name or IP address of the MQTT broker ChirpStack publishes to",
+            "default": "localhost",
+            "ui:placeholder": "localhost or 192.168.1.100"
+          },
+          "port": {
+            "type": "integer",
+            "title": "Port",
+            "description": "1883 is plain MQTT, 8883 MQTT over TLS",
+            "default": 1883,
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "application_id": {
+            "type": "string",
+            "title": "Application ID",
+            "description": "ChirpStack application to trace (its UUID). Leave empty for every application the broker lets this client read. With a per-application client certificate, set it to that application.",
+            "default": "",
+            "ui:placeholder": "every application"
+          },
+          "client_id": {
+            "type": "string",
+            "title": "Client ID",
+            "description": "MQTT client identifier. Leave empty for a generated one.",
+            "default": "",
+            "ui:placeholder": "generated"
+          },
+          "tls": {
+            "type": "boolean",
+            "title": "TLS",
+            "description": "Connect over TLS, verifying the broker's certificate and host name. A failed check stops the connection; it never falls back to plain MQTT.",
+            "default": false,
+            "ui:widget": "toggle"
+          }
+        },
+        "required": [
+          "host"
+        ],
+        "dependencies": {
+          "tls": {
+            "oneOf": [
+              {
+                "properties": {
+                  "tls": {
+                    "enum": [
+                      false
+                    ]
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "tls": {
+                    "enum": [
+                      true
+                    ]
+                  },
+                  "ca_file": {
+                    "type": "string",
+                    "title": "CA File",
+                    "description": "CA certificate (PEM) that signed the broker's certificate. Leave empty to use Advanced > CA File, else the system trust store.",
+                    "default": "",
+                    "ui:widget": "file-picker",
+                    "ui:options": {
+                      "accept": ".pem,.crt,.cer"
+                    }
+                  },
+                  "cert_file": {
+                    "type": "string",
+                    "title": "Client Certificate",
+                    "description": "Client certificate (PEM): ChirpStack issues one per application. Leave empty to use Advanced > Client Certificate. Set together with Client Key.",
+                    "default": "",
+                    "ui:widget": "file-picker",
+                    "ui:options": {
+                      "accept": ".pem,.crt,.cer"
+                    }
+                  },
+                  "key_file": {
+                    "type": "string",
+                    "title": "Client Key",
+                    "description": "Unencrypted private key (PEM) for the client certificate.",
+                    "default": "",
+                    "ui:widget": "file-picker",
+                    "ui:options": {
+                      "accept": ".pem,.key"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "ui:order": [
+          "name",
+          "host",
+          "port",
+          "application_id",
+          "client_id",
+          "tls",
+          "*"
+        ]
+      }
+    },
+    "advanced": {
+      "type": "object",
+      "title": "Advanced",
+      "description": "Settings shared by every server, and the defaults a server inherits.",
+      "properties": {
+        "prefix": {
+          "type": "string",
+          "title": "Prefix",
+          "description": "Leading trace source every server publishes under, so events read '<prefix>/<server>/<device>/<event>'. Clear it to give each server its own trace source with unprefixed events.",
+          "default": "LoRaWAN",
+          "ui:placeholder": "LoRaWAN",
+          "ui:emptyValue": ""
+        },
+        "log_level": {
+          "type": "string",
+          "title": "Log Level",
+          "description": "Logging verbosity",
+          "enum": [
+            "DEBUG",
+            "INFO",
+            "WARNING",
+            "ERROR"
+          ],
+          "default": "INFO"
+        },
+        "retry_unreachable_at_start": {
+          "type": "boolean",
+          "title": "Retry Unreachable at Start",
+          "description": "Off: a server that cannot be connected at start stops the extension. On: it logs an ERROR and is retried like a dropped connection while the other servers trace.",
+          "default": false,
+          "ui:widget": "toggle"
+        },
+        "keepalive": {
+          "type": "integer",
+          "title": "Keepalive (seconds)",
+          "description": "MQTT keepalive: the broker drops a client silent for 1.5x this, and the client a broker that does not answer its pings.",
+          "default": 60,
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "ca_file": {
+          "type": "string",
+          "title": "CA File",
+          "description": "Default CA certificate (PEM) for TLS servers that leave theirs empty. Empty: the system trust store.",
+          "default": "",
+          "ui:widget": "file-picker",
+          "ui:options": {
+            "accept": ".pem,.crt,.cer"
+          }
+        },
+        "cert_file": {
+          "type": "string",
+          "title": "Client Certificate",
+          "description": "Default client certificate (PEM) for TLS servers that leave theirs empty. Set together with Client Key.",
+          "default": "",
+          "ui:widget": "file-picker",
+          "ui:options": {
+            "accept": ".pem,.crt,.cer"
+          }
+        },
+        "key_file": {
+          "type": "string",
+          "title": "Client Key",
+          "description": "Unencrypted private key (PEM) for the default client certificate.",
+          "default": "",
+          "ui:widget": "file-picker",
+          "ui:options": {
+            "accept": ".pem,.key"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "default": {},
+      "ui:options": {
+        "collapsed": true
+      }
+    }
+  }
+}

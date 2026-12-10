@@ -1,0 +1,75 @@
+[project]
+name = "zelos-extension-lorawan"
+version = "0.1.0"
+description = "Trace LoRaWAN end devices from a ChirpStack network server: uplinks, decoded payloads, radio quality, lost frames, joins, battery status and device logs. TLS client certificates, auto-configure, built-in demo."
+authors = [{ name = "Zelos", email = "support@zeloscloud.io" }]
+readme = "README.md"
+requires-python = ">=3.11"
+keywords = ["zelos", "extension", "lorawan", "chirpstack", "iot"]
+dependencies = [
+    # 0.0.13 floor: hidden and standalone actions (auto_config is for the config
+    # form and Zelos AI only) and sanitize_name(kind=...). Older SDKs accept
+    # `hidden=` and silently drop it.
+    "zelos-sdk>=0.0.13",
+    # 2.x API: the `Client.messages` iterator, a reusable client, `tls_context`.
+    "aiomqtt>=2.3.0",
+    # Demo broker; 0.11.2: the `plugins` config section, which loads anonymous auth
+    # only, without deprecation warnings.
+    "amqtt>=0.11.2",
+    "rich-click>=1.8.0",
+    # mDNS browse for auto_config. LGPL-2.1; wheels for macOS/Linux/Windows and a
+    # pure-Python fallback, so no native build on install.
+    "zeroconf>=0.136.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/zeloscloud/zelos-extension-lorawan"
+Repository = "https://github.com/zeloscloud/zelos-extension-lorawan"
+Issues = "https://github.com/zeloscloud/zelos-extension-lorawan/issues"
+Documentation = "https://docs.zeloscloud.io/app/extensions/"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.3.0",
+    "pre-commit>=4.6.2",
+    "ruff>=0.16.10",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+required-version = ">=0.9.5"
+
+[tool.hatch.build.targets.wheel]
+packages = ["zelos_extension_lorawan"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--log-cli-level=INFO"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "F",    # pyflakes
+    "I",    # isort
+    "B",    # flake8-bugbear
+    "UP",   # pyupgrade
+    "SIM",  # flake8-simplify
+    "C4",   # flake8-comprehensions
+    "PTH",  # flake8-use-pathlib
+]
+ignore = [
+    "B008",   # function call in defaults (common in decorators)
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
