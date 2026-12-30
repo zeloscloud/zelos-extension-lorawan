@@ -1,5 +1,5 @@
 name = "LoRaWAN"
-version = "0.1.0"
+version = "0.1.1"
 description = "Trace LoRaWAN end devices from a ChirpStack network server: uplinks, decoded payloads, radio quality, lost frames, joins, battery status and device logs. TLS client certificates, auto-configure, built-in demo."
 author = "Zelos"
 repository = "https://github.com/zeloscloud/zelos-extension-lorawan"
