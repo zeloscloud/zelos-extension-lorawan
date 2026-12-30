@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+### Fixed
+
+- On Windows, Auto-configure connects to a reachable broker; it reported "no answer to MQTT CONNECT" for every one.
+- On Windows, Auto-configure reaches a `localhost` broker that listens on IPv4 only, and no longer lists closed localhost ports as timed out.
+
 ## 0.1.0
 
 ### Added
