@@ -39,7 +39,8 @@ async def check(host: str, port: int, tls: ssl.SSLContext | None) -> tuple[str, 
         port,
         tls_context=tls,
         timeout=PROBE_TIMEOUT,
-        keepalive=int(PROBE_TIMEOUT),
+        # paho counts keepalive from before the TCP connect, which can take PROBE_TIMEOUT itself.
+        keepalive=int(2 * PROBE_TIMEOUT),
         logger=log,
     )
     # paho connects (TCP, then the TLS handshake bounded by keepalive) in a blocking thread;
