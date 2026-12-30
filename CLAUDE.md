@@ -66,7 +66,7 @@ just package      # zelos extensions package . (needs Zelos CLI 0.1.12+ for the 
 
 - Free functions in `actions.py`, bound via `set_runner`. Optional `server`; omitted = every server.
 - `get_status` / `list_devices` read client state on the runner's loop (`run_coro`), so a snapshot never races the loop mutating it. Failures raise.
-- `auto_config(config)` is standalone (own `asyncio.run`); the schema's `ui:options.autoconfig` names it.
+- `auto_config(config)` is standalone (own selector loop, as aiomqtt needs on Windows); the schema's `ui:options.autoconfig` names it.
 
 ### Connection and shutdown
 
