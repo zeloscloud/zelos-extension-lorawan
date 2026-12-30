@@ -155,7 +155,12 @@ async def probe(advanced: dict[str, Any]) -> dict[str, Any]:
             continue
         if result is not None:
             reason, fix = result
-            if reason != "connection refused":  # nothing listening: not worth a note
+            # Nothing listening is not worth a note. Windows retries a refused loopback
+            # connect past PROBE_TIMEOUT, so there it reads as a timeout.
+            nothing = reason == "connection refused" or (
+                host == "localhost" and reason == "timed out"
+            )
+            if not nothing:
                 problems.append(
                     f"{_label(host, port, tls)}: {reason}" + (f"; {fix}." if fix else ".")
                 )

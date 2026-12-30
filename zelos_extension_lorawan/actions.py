@@ -121,7 +121,7 @@ def list_devices(server: str = "") -> dict[str, Any]:
 def auto_config(config: dict[str, Any] | None = None) -> dict[str, Any]:
     """`config` keys replace the form's: only `servers`, so Advanced survives.
 
-    Its own asyncio.run: called from the actions thread, never the server loop.
+    Its own loop: called from the actions thread, never the server loop.
     """
     from zelos_extension_lorawan.autoconfig import check_servers, probe
 
@@ -129,7 +129,9 @@ def auto_config(config: dict[str, Any] | None = None) -> dict[str, Any]:
         config = _saved_config()
     servers = [s for s in config.get("servers") or [] if isinstance(s, dict)]
     advanced = config.get("advanced") or {}
-    return asyncio.run(check_servers(servers, advanced) if servers else probe(advanced))
+    # aiomqtt needs add_reader/add_writer, which Windows' default proactor loop lacks.
+    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+        return runner.run(check_servers(servers, advanced) if servers else probe(advanced))
 
 
 def _saved_config() -> dict[str, Any]:
